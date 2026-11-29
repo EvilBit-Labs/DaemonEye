@@ -167,8 +167,6 @@ rustls = { version = "=0.23.46", default-features = false, features = [
 # See AGENTS.md "Dependency Security".
 rustls-platform-verifier = "=0.7.1"
 
-# Platform-specific dependencies
-# macOS
 # Exact-pinned: zeroizing wrapper for sink credentials resolved from environment
 # variables. See AGENTS.md "Dependency Security".
 secrecy = "=0.10.3"

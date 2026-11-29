@@ -700,7 +700,6 @@ impl BinaryHasherCollector {
 
     /// Health is good if at least one opened root is accessible.
     fn check_roots(&self) -> Result<(), TriggerHandleError> {
-        // Health is good if at least one opened root is accessible.
         // Use the cap-std `Dir` handle's `dir_metadata()` for consistency
         // with the TOCTOU-safe model — we stat the exact inode opened at
         // construction time, not whatever the display path resolves to now.
