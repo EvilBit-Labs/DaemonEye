@@ -163,12 +163,8 @@ pub struct TransportServer {
 
 impl TransportServer {
     /// Create a new transport server
-    pub fn new(config: SocketConfig) -> impl Future<Output = Result<Self>> {
-        std::future::ready(Self::bind(config))
-    }
-
-    /// Bind the listener and build the server
-    fn bind(config: SocketConfig) -> Result<Self> {
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
+    pub async fn new(config: SocketConfig) -> Result<Self> {
         let socket_path = config.get_socket_path();
 
         // Clean up any existing socket file and ensure parent directory permissions (Unix only)
@@ -372,7 +368,8 @@ impl TransportServer {
     }
 
     /// Shutdown the server
-    pub fn shutdown(&mut self) -> impl Future<Output = Result<()>> {
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
+    pub async fn shutdown(&mut self) -> Result<()> {
         info!("Transport server shutdown");
 
         // Close the listener
@@ -394,7 +391,7 @@ impl TransportServer {
             }
         }
 
-        std::future::ready(Ok(()))
+        Ok(())
     }
 }
 
@@ -1042,11 +1039,12 @@ impl ClientConnectionManager {
     }
 
     /// Insert an accepted client connection (from server accept)
-    pub fn insert_accepted_client(
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
+    pub async fn insert_accepted_client(
         &mut self,
         client_id: String,
         transport_client: TransportClient,
-    ) -> impl Future<Output = Result<()>> {
+    ) -> Result<()> {
         info!("Inserting accepted client: {}", client_id);
 
         let managed_client = ManagedClient {
@@ -1062,7 +1060,7 @@ impl ClientConnectionManager {
         self.stats.total_clients = self.clients.len();
         self.update_healthy_clients_count();
 
-        std::future::ready(Ok(()))
+        Ok(())
     }
 
     /// Remove a client connection
@@ -1078,15 +1076,16 @@ impl ClientConnectionManager {
     }
 
     /// Subscribe a client to topic patterns
-    pub fn subscribe_client(
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
+    pub async fn subscribe_client(
         &mut self,
         client_id: &str,
         topic_patterns: Vec<String>,
-    ) -> impl Future<Output = Result<()>> {
+    ) -> Result<()> {
         if !self.clients.contains_key(client_id) {
-            return std::future::ready(Err(EventBusError::transport(format!(
+            return Err(EventBusError::transport(format!(
                 "Client {client_id} not found"
-            ))));
+            )));
         }
 
         debug!(
@@ -1095,16 +1094,17 @@ impl ClientConnectionManager {
         );
         self.subscriptions
             .insert(client_id.to_owned(), topic_patterns);
-        std::future::ready(Ok(()))
+        Ok(())
     }
 
     /// Unsubscribe a client from all topics
-    pub fn unsubscribe_client(&mut self, client_id: &str) -> impl Future<Output = Result<()>> {
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
+    pub async fn unsubscribe_client(&mut self, client_id: &str) -> Result<()> {
         if let Some(patterns) = self.subscriptions.get_mut(client_id) {
             debug!("Unsubscribing client {} from all topics", client_id);
             patterns.clear();
         }
-        std::future::ready(Ok(()))
+        Ok(())
     }
 
     /// Send message to specific client

@@ -771,7 +771,8 @@ impl TaskDistributor {
     }
 
     /// Start background tasks for queue processing and health checks
-    pub fn start_background_tasks(&self) -> impl Future<Output = Result<()>> {
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
+    pub async fn start_background_tasks(&self) -> Result<()> {
         // Queue processing task
         let queue_distributor = self.clone_for_background();
         tokio::spawn(async move {
@@ -797,7 +798,7 @@ impl TaskDistributor {
         });
 
         info!("Started background tasks for task distribution");
-        std::future::ready(Ok(()))
+        Ok(())
     }
 
     /// Helper to clone for background tasks

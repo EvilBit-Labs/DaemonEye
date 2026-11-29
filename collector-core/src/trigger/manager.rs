@@ -927,11 +927,12 @@ impl TriggerManager {
     /// This method adds the trigger to the timeout tracker, allowing the system
     /// to detect and handle triggers that don't receive responses within the
     /// configured timeout period.
-    pub fn track_trigger_timeout(
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
+    pub async fn track_trigger_timeout(
         &self,
         trigger: &TriggerRequest,
-    ) -> impl Future<Output = Result<(), TriggerError>> {
-        std::future::ready(self.record_trigger_timeout(trigger))
+    ) -> Result<(), TriggerError> {
+        self.record_trigger_timeout(trigger)
     }
 
     fn record_trigger_timeout(&self, trigger: &TriggerRequest) -> Result<(), TriggerError> {
@@ -961,13 +962,8 @@ impl TriggerManager {
     ///
     /// This method should be called periodically to clean up triggers that have
     /// exceeded their timeout period and update statistics accordingly.
-    pub fn handle_trigger_timeouts(
-        &self,
-    ) -> impl Future<Output = Result<Vec<String>, TriggerError>> {
-        std::future::ready(self.expire_trigger_timeouts())
-    }
-
-    fn expire_trigger_timeouts(&self) -> Result<Vec<String>, TriggerError> {
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
+    pub async fn handle_trigger_timeouts(&self) -> Result<Vec<String>, TriggerError> {
         let mut timed_out_triggers = Vec::new();
         let now = SystemTime::now();
 
@@ -1016,14 +1012,8 @@ impl TriggerManager {
     ///
     /// This method should be called when a trigger request receives a response
     /// from the analysis collector to clean up tracking state.
-    pub fn complete_trigger_request(
-        &self,
-        trigger_id: &str,
-    ) -> impl Future<Output = Result<(), TriggerError>> {
-        std::future::ready(self.clear_trigger_timeout(trigger_id))
-    }
-
-    fn clear_trigger_timeout(&self, trigger_id: &str) -> Result<(), TriggerError> {
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
+    pub async fn complete_trigger_request(&self, trigger_id: &str) -> Result<(), TriggerError> {
         let mut tracker = lock_or_err!(self.timeout_tracker, "timeout_tracker")?;
 
         if tracker.remove(trigger_id).is_some() {
@@ -1921,6 +1911,29 @@ mod tests {
         // Check that expired trigger was removed
         let tracker = manager.timeout_tracker.lock().unwrap();
         assert!(!tracker.contains_key(&trigger_id));
+    }
+
+    #[tokio::test]
+    async fn dropped_handle_trigger_timeouts_future_keeps_expired_triggers() {
+        let manager = TriggerManager::new(TriggerConfig::default());
+        let trigger_id = "expired".to_owned();
+        {
+            let mut tracker = manager.timeout_tracker.lock().unwrap();
+            tracker.insert(
+                trigger_id.clone(),
+                TriggerTimeout {
+                    target_collector: "c".to_owned(),
+                    emitted_at: SystemTime::now() - Duration::from_mins(1),
+                    timeout_duration: Duration::from_secs(30),
+                    correlation_id: "corr".to_owned(),
+                },
+            );
+        }
+
+        drop(manager.handle_trigger_timeouts());
+
+        let timed_out = manager.handle_trigger_timeouts().await.unwrap();
+        assert_eq!(timed_out, vec![trigger_id]);
     }
 
     #[tokio::test]
