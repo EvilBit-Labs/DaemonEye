@@ -189,7 +189,7 @@ mod tests {
     fn complete_carries_no_reason() {
         let completeness = Completeness::complete();
         assert_eq!(completeness.status(), CompletenessStatus::Complete);
-        assert!(completeness.reasons().is_empty());
+        assert_eq!(completeness.reasons(), []);
     }
 
     #[test]

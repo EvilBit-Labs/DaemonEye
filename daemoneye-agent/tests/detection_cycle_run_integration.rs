@@ -216,7 +216,7 @@ async fn a_persisted_rule_alerts_once_per_row_across_cycles_and_again_for_a_new_
     fx.store.store_rule(&rule("persisted", NC_RULE)).unwrap();
     let loaded = load_persisted_rules(&fx.store, &mut *fx.cell.inner.lock().await).unwrap();
     assert_eq!(loaded, 1);
-    assert!(fx.store.list_buckets().unwrap().is_empty());
+    assert_eq!(fx.store.list_buckets().unwrap(), Vec::<u64>::new());
     let pipeline = ingest::spawn(Arc::clone(&fx.store), IngestConfig::default());
 
     // Cycle 1: one matching process among two.
@@ -288,8 +288,11 @@ async fn a_rule_reloaded_mid_cycle_has_its_evaluation_dropped_and_its_reports_di
         evaluation.stopped_on_latency,
         "the old load breached its latency budget"
     );
-    assert!(!evaluation.alerts.is_empty());
-    assert!(result.alerts.is_empty());
+    assert_ne!(
+        evaluation.alerts,
+        Vec::<daemoneye_lib::models::Alert>::new()
+    );
+    assert_eq!(result.alerts, Vec::<daemoneye_lib::models::Alert>::new());
     assert_eq!(result.dropped_after_reeligibility, 1);
     let (runnable, recorded) = {
         let engine = fx.cell.inner.lock().await;
@@ -333,8 +336,11 @@ async fn a_pattern_that_breaches_its_budget_is_disabled_and_its_cycle_dropped() 
     let result = cycle(&fx, WIDE).await;
 
     assert!(result.evaluations.first().unwrap().stopped_on_latency);
-    assert!(!result.evaluations.first().unwrap().alerts.is_empty());
-    assert!(result.alerts.is_empty());
+    assert_ne!(
+        result.evaluations.first().unwrap().alerts,
+        Vec::<daemoneye_lib::models::Alert>::new()
+    );
+    assert_eq!(result.alerts, Vec::<daemoneye_lib::models::Alert>::new());
     assert_eq!(result.dropped_after_reeligibility, 1);
     assert!(
         fx.cell.inner.lock().await.runnable_rules().is_empty(),
@@ -454,7 +460,10 @@ async fn a_failed_heartbeat_with_a_successful_collection_still_marks_the_evaluat
 #[tokio::test]
 async fn a_healthy_collector_leaves_the_evaluation_complete() {
     let result = degraded(Ok(()), HeartbeatStatus::Healthy, IngestSnapshot::default()).await;
-    assert!(reasons(&result).is_empty());
+    assert_eq!(
+        reasons(&result),
+        Vec::<daemoneye_lib::models::CompletenessReason>::new()
+    );
 }
 
 #[tokio::test]
@@ -465,7 +474,10 @@ async fn a_degraded_but_not_failed_heartbeat_does_not_mark_the_evaluation() {
         IngestSnapshot::default(),
     )
     .await;
-    assert!(reasons(&result).is_empty());
+    assert_eq!(
+        reasons(&result),
+        Vec::<daemoneye_lib::models::CompletenessReason>::new()
+    );
 }
 
 #[tokio::test]

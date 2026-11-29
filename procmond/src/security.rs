@@ -630,7 +630,7 @@ mod tests {
     fn test_detect_privileges_is_infallible() {
         // Should never panic regardless of platform
         let ctx = detect_privileges();
-        assert!(!format!("{}", ctx.platform).is_empty());
+        assert_ne!(format!("{}", ctx.platform), "");
     }
 
     #[test]
@@ -638,7 +638,7 @@ mod tests {
         let ctx = SecurityContext::degraded(Platform::Linux);
         assert!(ctx.degraded_mode);
         assert!(!ctx.has_full_process_access);
-        assert!(ctx.capabilities.is_empty());
+        assert_eq!(ctx.capabilities, Vec::<String>::new());
     }
 
     #[test]

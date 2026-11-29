@@ -697,6 +697,32 @@ impl BinaryHasherCollector {
         // engine hashes from `file` (the authorized fd) only.
         Ok((file, resolved))
     }
+
+    /// Health is good if at least one opened root is accessible.
+    fn check_roots(&self) -> Result<(), TriggerHandleError> {
+        // Health is good if at least one opened root is accessible.
+        // Use the cap-std `Dir` handle's `dir_metadata()` for consistency
+        // with the TOCTOU-safe model — we stat the exact inode opened at
+        // construction time, not whatever the display path resolves to now.
+        // Collect per-root failure reasons so the aggregate error is
+        // actionable; each failing root is also logged individually at
+        // warn! so operators can identify which roots are inaccessible
+        // without parsing the combined error message.
+        let mut failures = Vec::new();
+        for root in &self.opened_roots {
+            match root.handle().dir_metadata() {
+                Ok(_) => return Ok(()),
+                Err(err) => {
+                    warn!(root = %root.display_path(), error = %err, "allowed root inaccessible");
+                    failures.push(format!("{}: {err}", root.display_path()));
+                }
+            }
+        }
+        Err(TriggerHandleError::Internal(format!(
+            "no opened_roots accessible: {}",
+            failures.join(", ")
+        )))
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -790,29 +816,8 @@ impl TriggerableCollector for BinaryHasherCollector {
         })
     }
 
-    async fn health_check(&self) -> Result<(), TriggerHandleError> {
-        // Health is good if at least one opened root is accessible.
-        // Use the cap-std `Dir` handle's `dir_metadata()` for consistency
-        // with the TOCTOU-safe model — we stat the exact inode opened at
-        // construction time, not whatever the display path resolves to now.
-        // Collect per-root failure reasons so the aggregate error is
-        // actionable; each failing root is also logged individually at
-        // warn! so operators can identify which roots are inaccessible
-        // without parsing the combined error message.
-        let mut failures = Vec::new();
-        for root in &self.opened_roots {
-            match root.handle().dir_metadata() {
-                Ok(_) => return Ok(()),
-                Err(err) => {
-                    warn!(root = %root.display_path(), error = %err, "allowed root inaccessible");
-                    failures.push(format!("{}: {err}", root.display_path()));
-                }
-            }
-        }
-        Err(TriggerHandleError::Internal(format!(
-            "no opened_roots accessible: {}",
-            failures.join(", ")
-        )))
+    fn health_check(&self) -> impl Future<Output = Result<(), TriggerHandleError>> {
+        std::future::ready(self.check_roots())
     }
 }
 

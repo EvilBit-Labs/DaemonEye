@@ -89,8 +89,10 @@ unmaintained = "workspace"
 # Advisory handling is managed via audit.toml
 # cargo-deny relies on cargo-audit for advisory detection
 
-# No ignored advisories — all RUSTSEC issues resolved.
-ignore = [  ]
+# Ignored advisories need a reason naming what would let the entry be removed.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no patched release, and arrow/datafusion require it; remove once chrono is maintained again or arrow drops it and the workspace migrates to jiff/time" },
+]
 
 [sources]
 # Allow crates from crates.io

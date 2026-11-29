@@ -80,7 +80,7 @@ fn first_registration_replans_rules_that_were_waiting_on_an_empty_catalog() {
     // Assert
     assert!(change.is_first_registration());
     assert_eq!(outcome.to_replan(), ["waiting"]);
-    assert!(outcome.newly_unhealthy().is_empty());
+    assert_eq!(outcome.newly_unhealthy(), Vec::<String>::new());
     assert_eq!(rules.health("waiting"), Some(&RuleHealth::Healthy));
 }
 
@@ -164,8 +164,8 @@ fn a_rule_untouched_by_the_change_is_left_alone() {
     // A later, unrelated re-registration of `processes` must not revisit it.
     let widened = register(&mut catalog, &["name", "pid"]);
     let second_outcome = rules.revalidate(&catalog, &widened);
-    assert!(second_outcome.newly_unhealthy().is_empty());
-    assert!(second_outcome.to_replan().is_empty());
+    assert_eq!(second_outcome.newly_unhealthy(), Vec::<String>::new());
+    assert_eq!(second_outcome.to_replan(), Vec::<String>::new());
 }
 
 /// A rule marked unhealthy by revalidation must also lose its compiled plan, or the renewal clock

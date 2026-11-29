@@ -167,7 +167,7 @@ async fn test_endpoint_path_validation() {
         };
 
         // Should be able to create server with valid endpoint
-        let server = InterprocessServer::new(config.clone());
+        let server = InterprocessServer::new(config);
 
         // Server creation should succeed (constructor doesn't return Result)
         drop(server);

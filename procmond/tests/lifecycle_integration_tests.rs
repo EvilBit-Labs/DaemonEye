@@ -154,7 +154,7 @@ fn test_process_modification_detection_integration() {
     let events = tracker
         .update_and_detect_changes(initial_processes)
         .unwrap();
-    assert!(events.is_empty());
+    assert_eq!(events, Vec::<procmond::ProcessLifecycleEvent>::new());
 
     // Process with modified command line
     let modified_processes = vec![create_test_process_event(
@@ -217,7 +217,7 @@ fn test_suspicious_behavior_detection_integration() {
     let events = tracker
         .update_and_detect_changes(initial_processes)
         .unwrap();
-    assert!(events.is_empty());
+    assert_eq!(events, Vec::<procmond::ProcessLifecycleEvent>::new());
 
     // Same PID but completely different process (potential PID reuse)
     let suspicious_processes = vec![create_test_process_event(

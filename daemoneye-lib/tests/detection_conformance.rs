@@ -241,7 +241,13 @@ fn the_corpus_covers_all_four_axes_for_every_operation_it_names() {
         .collect();
     pairs.sort_unstable_by_key(|&(column_type, op)| (i32::from(column_type), i32::from(op)));
     pairs.dedup();
-    assert!(!pairs.is_empty());
+    assert_ne!(
+        pairs,
+        Vec::<(
+            daemoneye_lib::proto::ColumnType,
+            daemoneye_lib::proto::PredicateOp
+        )>::new()
+    );
 
     // Assert
     for (column_type, op) in pairs {

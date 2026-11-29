@@ -232,7 +232,10 @@ async fn the_correct_token_admits_the_descriptor_and_lookup_can_see_it() {
         .unwrap();
 
     assert!(response.accepted);
-    assert!(gates(&registry).is_empty());
+    assert_eq!(
+        gates(&registry),
+        Vec::<daemoneye_lib::rejection_log::RegistrationGate>::new()
+    );
     assert!(!catalog_is_empty(&engine).await);
     assert!(has_column(&engine, "processes", "name").await);
 }

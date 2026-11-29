@@ -360,7 +360,10 @@ fn a_failed_ingest_consumes_its_ordinal_and_carries_the_failure() {
         next_window(1_000, 1_000),
         "nothing durable, so the window does not move"
     );
-    assert!(failed.gaps.is_empty());
+    assert_eq!(
+        failed.gaps,
+        Vec::<daemoneye_lib::storage::ingest::SequenceGap>::new()
+    );
     assert!(
         failed
             .failure

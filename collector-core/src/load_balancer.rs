@@ -210,7 +210,7 @@ impl LoadBalancer {
                 self.select_weighted_round_robin(&healthy_collectors)
                     .await?
             }
-            LoadBalancingStrategy::Random => self.select_random(&healthy_collectors).await?,
+            LoadBalancingStrategy::Random => Self::select_random(&healthy_collectors),
         };
 
         // Update load tracking
@@ -281,12 +281,11 @@ impl LoadBalancer {
     }
 
     /// Random selection
-    #[allow(clippy::unused_async)]
-    async fn select_random(&self, collectors: &[&CollectorCapability]) -> Result<String> {
+    fn select_random(collectors: &[&CollectorCapability]) -> String {
         use rand::RngExt;
         let mut rng = rand::rng();
         let index = rng.random_range(0..collectors.len());
-        Ok(collectors[index].collector_id.clone())
+        collectors[index].collector_id.clone()
     }
 
     /// Increment task count for a collector

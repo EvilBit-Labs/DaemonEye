@@ -1723,8 +1723,7 @@ impl CollectorRuntime {
     ///
     /// This method creates and configures a `LocalEventBus` instance
     /// for in-process event distribution using plain `tokio` channels.
-    #[allow(clippy::unused_async)]
-    pub async fn initialize_local_eventbus(&mut self) -> Result<()> {
+    pub fn initialize_local_eventbus(&mut self) -> impl Future<Output = Result<()>> {
         info!("Initializing LocalEventBus for collector runtime");
 
         let event_bus_config = EventBusConfig {
@@ -1737,7 +1736,7 @@ impl CollectorRuntime {
         self.event_bus = Some(Arc::new(local_event_bus));
 
         info!("LocalEventBus initialized successfully");
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
     /// Get `EventBus` statistics if available.
@@ -2056,7 +2055,7 @@ mod tests {
         )
         .await;
         assert!(result.is_ok());
-        assert!(batch.is_empty()); // Batch should be cleared after processing
+        assert_eq!(batch, Vec::<crate::event::CollectionEvent>::new()); // Batch should be cleared after processing
     }
 
     #[tokio::test]

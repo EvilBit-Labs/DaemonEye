@@ -216,7 +216,9 @@ fn decode_hex(text: &str) -> Result<Vec<u8>> {
         ));
     }
     bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             pair.first()
                 .zip(pair.get(1))

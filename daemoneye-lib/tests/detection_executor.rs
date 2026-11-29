@@ -420,7 +420,10 @@ async fn a_regexp_that_matches_nothing_still_reports_its_worst_batch_when_the_sc
 
     let outcome = run(&fx).await;
 
-    assert!(only(&outcome).alerts.is_empty());
+    assert_eq!(
+        only(&outcome).alerts,
+        Vec::<daemoneye_lib::models::Alert>::new()
+    );
     // Within its threshold (config() parks it at the maximum): every scan batch is read and the
     // single report still arrives when the stream ends. This is the control for the selective
     // breach test below.
@@ -451,7 +454,10 @@ async fn a_report_carries_the_generation_of_a_reloaded_rule() {
 
     let outcome = run(&fx).await;
 
-    assert!(!outcome.reports.is_empty());
+    assert_ne!(
+        outcome.reports,
+        Vec::<daemoneye_lib::detection::execution::executor::LatencyReport>::new()
+    );
     assert!(outcome.reports.iter().all(|r| r.generation == second));
     assert_eq!(only(&outcome).generation, second);
 }
@@ -517,7 +523,7 @@ async fn a_breaching_rule_stops_draining_in_the_same_call_while_the_next_rule_ru
     );
     assert!(breaching.scan.batches < total);
     assert!(breaching.scan.rows_read < u64::try_from(SMALL_BATCH).unwrap() * total);
-    assert!(!breaching.alerts.is_empty());
+    assert_ne!(breaching.alerts, Vec::<daemoneye_lib::models::Alert>::new());
     assert!(!control.stopped_on_latency);
     assert_eq!(control.scan.batches, total);
     assert_eq!(control.alerts.len(), SMALL_BATCH * BATCHES);
@@ -577,7 +583,10 @@ async fn a_selective_breaching_rule_stops_scanning_instead_of_reading_every_batc
         evaluation.failure.is_none(),
         "a latency stop is not a failure"
     );
-    assert!(evaluation.alerts.is_empty());
+    assert_eq!(
+        evaluation.alerts,
+        Vec::<daemoneye_lib::models::Alert>::new()
+    );
     assert!(evaluation.scan.rows_read <= u64::try_from(SMALL_BATCH).unwrap() * PRODUCER_LEAD);
     // The post-hoc path still sees the breach, under the issued generation.
     assert_eq!(outcome.reports.len(), 1);
@@ -629,7 +638,7 @@ async fn a_rule_that_cannot_be_planned_records_a_failure_and_the_next_rule_still
 
     let bad = by_id(&outcome, "a_bad");
     assert!(matches!(bad.failure, Some(EvaluationFailure::Execution(_))));
-    assert!(bad.alerts.is_empty());
+    assert_eq!(bad.alerts, Vec::<daemoneye_lib::models::Alert>::new());
     let good = by_id(&outcome, "b_good");
     assert!(good.failure.is_none());
     assert_eq!(good.alerts.len(), 2);

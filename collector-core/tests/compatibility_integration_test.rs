@@ -263,7 +263,7 @@ impl MockDaemonEyeAgentClient {
     }
 
     // Simulate sending detection tasks like daemoneye-agent would
-    async fn send_detection_tasks(&self) -> Vec<DetectionTask> {
+    fn send_detection_tasks(&self) -> Vec<DetectionTask> {
         let tasks = vec![
             DetectionTask {
                 task_id: "compat_task_1".to_string(),
@@ -294,7 +294,7 @@ impl MockDaemonEyeAgentClient {
     }
 
     // Simulate processing detection results like daemoneye-agent would
-    async fn process_detection_result(&self, result: DetectionResult) -> bool {
+    fn process_detection_result(&self, result: &DetectionResult) -> bool {
         info!(
             client = self.name,
             task_id = %result.task_id,
@@ -319,7 +319,7 @@ impl MockDaemonEyeAgentClient {
     }
 
     // Simulate capability negotiation like daemoneye-agent would
-    async fn negotiate_capabilities(&self, capabilities: CollectionCapabilities) -> bool {
+    fn negotiate_capabilities(&self, capabilities: &CollectionCapabilities) -> bool {
         info!(
             client = self.name,
             supported_domains = ?capabilities.supported_domains,
@@ -445,7 +445,7 @@ async fn test_daemoneye_agent_ipc_compatibility() {
 
     // Test capability negotiation
     let proto_capabilities = ipc_server.get_capabilities().await;
-    let negotiation_success = mock_client.negotiate_capabilities(proto_capabilities).await;
+    let negotiation_success = mock_client.negotiate_capabilities(&proto_capabilities);
 
     assert!(negotiation_success, "Capability negotiation should succeed");
     assert_eq!(
@@ -455,7 +455,7 @@ async fn test_daemoneye_agent_ipc_compatibility() {
     );
 
     // Test detection task compatibility
-    let tasks = mock_client.send_detection_tasks().await;
+    let tasks = mock_client.send_detection_tasks();
     assert_eq!(tasks.len(), 2, "Should generate test tasks");
     assert_eq!(mock_client.tasks_sent(), 2, "Should track sent tasks");
 
@@ -518,7 +518,7 @@ async fn test_daemoneye_agent_ipc_compatibility() {
         performance_events: vec![],
     };
 
-    let result_processed = mock_client.process_detection_result(mock_result).await;
+    let result_processed = mock_client.process_detection_result(&mock_result);
     assert!(
         result_processed,
         "Detection result should be processed successfully"
@@ -580,9 +580,18 @@ async fn test_protobuf_backward_compatibility() {
 
     assert_eq!(old_result.task_id, deserialized.task_id);
     assert_eq!(old_result.success, deserialized.success);
-    assert!(deserialized.network_events.is_empty());
-    assert!(deserialized.filesystem_events.is_empty());
-    assert!(deserialized.performance_events.is_empty());
+    assert_eq!(
+        deserialized.network_events,
+        Vec::<daemoneye_lib::proto::NetworkRecord>::new()
+    );
+    assert_eq!(
+        deserialized.filesystem_events,
+        Vec::<daemoneye_lib::proto::FilesystemRecord>::new()
+    );
+    assert_eq!(
+        deserialized.performance_events,
+        Vec::<daemoneye_lib::proto::PerformanceRecord>::new()
+    );
 
     // Test new capability message format
     let capabilities = CollectionCapabilities {

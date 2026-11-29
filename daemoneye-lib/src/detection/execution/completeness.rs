@@ -315,7 +315,10 @@ mod tests {
 
     #[test]
     fn a_run_with_nothing_wrong_yields_no_execution_reason() {
-        assert!(execution_reasons(None, false, &scan(0), None).is_empty());
+        assert_eq!(
+            execution_reasons(None, false, &scan(0), None),
+            Vec::<crate::models::completeness::CompletenessReason>::new()
+        );
     }
 
     #[test]

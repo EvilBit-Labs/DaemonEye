@@ -359,7 +359,10 @@ async fn test_concurrent_task_distribution() {
     for (task_id, result, duration) in results {
         assert!(result.success, "Task {} failed", task_id);
         assert_eq!(result.task_id, format!("concurrent_task_{}", task_id));
-        assert!(!result.processes.is_empty());
+        assert_ne!(
+            result.processes,
+            Vec::<daemoneye_lib::proto::ProtoProcessRecord>::new()
+        );
 
         // Verify reasonable processing time - adjust for Windows staggering
         #[cfg(windows)]

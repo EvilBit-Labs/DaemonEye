@@ -314,7 +314,7 @@ mod tests {
     fn test_blake3_hash() {
         let data = b"test data";
         let hash = Blake3Hasher::hash(data);
-        assert!(!hash.is_empty());
+        assert_ne!(hash, "");
         assert_eq!(hash.len(), 64); // BLAKE3 produces 32 bytes = 64 hex chars
     }
 

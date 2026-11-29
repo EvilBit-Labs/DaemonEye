@@ -1726,7 +1726,7 @@ mod tests {
 
         for error in errors {
             let error_string = format!("{error}");
-            assert!(!error_string.is_empty());
+            assert_ne!(error_string, "");
         }
     }
 
@@ -1757,7 +1757,10 @@ mod tests {
     #[test]
     fn test_alerting_config_creation() {
         let alerting_config = AlertingConfig::default();
-        assert!(alerting_config.sinks.is_empty());
+        assert_eq!(
+            alerting_config.sinks,
+            Vec::<crate::config::AlertSinkConfig>::new()
+        );
         assert_eq!(alerting_config.recent_threshold_seconds, 3600);
     }
 

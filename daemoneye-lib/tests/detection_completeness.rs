@@ -160,9 +160,9 @@ async fn completeness_ae1_healthy_control_is_complete_and_failed_collection_is_n
 
     let control_outcome = run_with(&fx, &healthy()).await;
     let control = only(&control_outcome);
-    assert!(control.alerts.is_empty());
+    assert_eq!(control.alerts, Vec::<daemoneye_lib::models::Alert>::new());
     assert_eq!(control.completeness.status(), CompletenessStatus::Complete);
-    assert!(control.completeness.reasons().is_empty());
+    assert_eq!(control.completeness.reasons(), []);
 
     let mut failed = healthy();
     failed.collection.insert(
@@ -171,7 +171,7 @@ async fn completeness_ae1_healthy_control_is_complete_and_failed_collection_is_n
     );
     let degraded_outcome = run_with(&fx, &failed).await;
     let degraded = only(&degraded_outcome);
-    assert!(degraded.alerts.is_empty());
+    assert_eq!(degraded.alerts, Vec::<daemoneye_lib::models::Alert>::new());
     assert_eq!(degraded.completeness.status(), CompletenessStatus::Degraded);
     let unavailable_count = degraded
         .completeness
@@ -232,7 +232,7 @@ async fn completeness_failed_heartbeat_for_another_collector_does_not_degrade_th
         only(&outcome).completeness.status(),
         CompletenessStatus::Complete
     );
-    assert!(only(&outcome).completeness.reasons().is_empty());
+    assert_eq!(only(&outcome).completeness.reasons(), []);
 }
 
 #[tokio::test]
@@ -269,7 +269,7 @@ async fn completeness_sequence_gap_degrades_only_the_gapped_collectors_table() {
     let unaffected = run_with(&fx, &other).await;
     let affected = run_with(&fx, &ours).await;
 
-    assert!(only(&unaffected).completeness.reasons().is_empty());
+    assert_eq!(only(&unaffected).completeness.reasons(), []);
     assert_eq!(
         only(&affected).completeness.reasons(),
         [CompletenessReason::SequenceGapDetected {

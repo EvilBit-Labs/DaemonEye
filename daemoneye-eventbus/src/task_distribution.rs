@@ -242,9 +242,8 @@ pub struct TaskDistributor {
 
 impl TaskDistributor {
     /// Create a new task distributor
-    #[allow(clippy::unused_async)]
-    pub async fn new(broker: Arc<DaemoneyeBroker>) -> Result<Self> {
-        Ok(Self {
+    pub fn new(broker: Arc<DaemoneyeBroker>) -> impl Future<Output = Result<Self>> {
+        std::future::ready(Ok(Self {
             broker,
             capability_registry: Arc::new(RwLock::new(HashMap::with_capacity(16))),
             task_queue: Arc::new(Mutex::new(BinaryHeap::new())),
@@ -254,19 +253,18 @@ impl TaskDistributor {
             max_queue_size: 10000,
             max_retries: 3,
             heartbeat_timeout: Duration::from_secs(30),
-        })
+        }))
     }
 
     /// Create a new task distributor with custom configuration
-    #[allow(clippy::unused_async)]
-    pub async fn with_config(
+    pub fn with_config(
         broker: Arc<DaemoneyeBroker>,
         max_queue_size: usize,
         max_retries: u32,
         heartbeat_timeout: Duration,
         routing_strategy: RoutingStrategy,
-    ) -> Result<Self> {
-        Ok(Self {
+    ) -> impl Future<Output = Result<Self>> {
+        std::future::ready(Ok(Self {
             broker,
             capability_registry: Arc::new(RwLock::new(HashMap::with_capacity(16))),
             task_queue: Arc::new(Mutex::new(BinaryHeap::new())),
@@ -276,7 +274,7 @@ impl TaskDistributor {
             max_queue_size,
             max_retries,
             heartbeat_timeout,
-        })
+        }))
     }
 
     /// Register a collector's capabilities
@@ -773,8 +771,7 @@ impl TaskDistributor {
     }
 
     /// Start background tasks for queue processing and health checks
-    #[allow(clippy::unused_async)]
-    pub async fn start_background_tasks(&self) -> Result<()> {
+    pub fn start_background_tasks(&self) -> impl Future<Output = Result<()>> {
         // Queue processing task
         let queue_distributor = self.clone_for_background();
         tokio::spawn(async move {
@@ -800,7 +797,7 @@ impl TaskDistributor {
         });
 
         info!("Started background tasks for task distribution");
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
     /// Helper to clone for background tasks

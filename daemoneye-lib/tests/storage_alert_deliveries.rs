@@ -510,10 +510,25 @@ fn a_store_without_the_table_reads_empty_and_still_matches_the_schema() {
     let (_dir, path, store) = open();
 
     let open_rows = store.open_deliveries("s").unwrap();
-    assert!(open_rows.rows.is_empty());
+    assert_eq!(
+        open_rows.rows,
+        Vec::<(
+            daemoneye_lib::models::Uuid,
+            daemoneye_lib::models::DeliveryRecord
+        )>::new()
+    );
     assert_eq!(open_rows.corrupt, 0);
-    assert!(store.dead_letters("s").unwrap().is_empty());
-    assert!(store.seed_dedup_window(1_000, 500).unwrap().is_empty());
+    assert_eq!(
+        store.dead_letters("s").unwrap(),
+        Vec::<(
+            daemoneye_lib::models::Uuid,
+            daemoneye_lib::models::DeliveryRecord
+        )>::new()
+    );
+    assert_eq!(
+        store.seed_dedup_window(1_000, 500).unwrap(),
+        Vec::<(String, u64, daemoneye_lib::models::Uuid)>::new()
+    );
     drop(store);
 
     let db = Database::open(&path).unwrap();
@@ -572,7 +587,13 @@ fn prune_counts_the_dead_letters_it_removes() {
     let pruned = store.prune_deliveries(1_000, 500).unwrap();
 
     assert_eq!((pruned.rows, pruned.dead_letters), (2, 1));
-    assert!(store.dead_letters("s").unwrap().is_empty());
+    assert_eq!(
+        store.dead_letters("s").unwrap(),
+        Vec::<(
+            daemoneye_lib::models::Uuid,
+            daemoneye_lib::models::DeliveryRecord
+        )>::new()
+    );
 }
 
 /// The dead-letter count rides on the open-row scan, so one read keeps the depth truthful.

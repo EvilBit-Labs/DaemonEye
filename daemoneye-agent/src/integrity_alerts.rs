@@ -230,7 +230,10 @@ mod tests {
             on_disk_state: 9999,
             ..Default::default()
         };
-        assert!(detect_integrity_alerts(&[malformed]).is_empty());
+        assert_eq!(
+            detect_integrity_alerts(&[malformed]),
+            Vec::<daemoneye_lib::models::Alert>::new()
+        );
     }
 
     #[test]
@@ -267,7 +270,7 @@ mod tests {
     #[test]
     fn clean_record_yields_no_alerts() {
         let alerts = detect_integrity_alerts(&[record("p", 7, false, OnDiskState::Match)]);
-        assert!(alerts.is_empty());
+        assert_eq!(alerts, Vec::<daemoneye_lib::models::Alert>::new());
     }
 
     #[test]
@@ -324,10 +327,9 @@ mod tests {
     #[test]
     fn first_observation_seeds_without_alert() {
         let mut tracker = BinaryChangeTracker::default();
-        assert!(
-            tracker
-                .observe(&[record_ssdeep("/bin/x", &ssdeep_of(1))])
-                .is_empty()
+        assert_eq!(
+            tracker.observe(&[record_ssdeep("/bin/x", &ssdeep_of(1))]),
+            Vec::<daemoneye_lib::models::Alert>::new()
         );
     }
 
@@ -335,16 +337,14 @@ mod tests {
     fn identical_executable_does_not_fire() {
         let digest = ssdeep_of(1);
         let mut tracker = BinaryChangeTracker::default();
-        assert!(
-            tracker
-                .observe(&[record_ssdeep("/bin/x", &digest)])
-                .is_empty()
+        assert_eq!(
+            tracker.observe(&[record_ssdeep("/bin/x", &digest)]),
+            Vec::<daemoneye_lib::models::Alert>::new()
         );
         // Same digest -> similarity 100 -> no binary-change observation.
-        assert!(
-            tracker
-                .observe(&[record_ssdeep("/bin/x", &digest)])
-                .is_empty()
+        assert_eq!(
+            tracker.observe(&[record_ssdeep("/bin/x", &digest)]),
+            Vec::<daemoneye_lib::models::Alert>::new()
         );
     }
 
@@ -355,10 +355,9 @@ mod tests {
         })
         .expect("valid");
         // Seed with one binary, then observe an unrelated binary on the same path.
-        assert!(
-            tracker
-                .observe(&[record_ssdeep("/bin/x", &ssdeep_of(1))])
-                .is_empty()
+        assert_eq!(
+            tracker.observe(&[record_ssdeep("/bin/x", &ssdeep_of(1))]),
+            Vec::<daemoneye_lib::models::Alert>::new()
         );
         let alerts = tracker.observe(&[record_ssdeep("/bin/x", &ssdeep_of(200))]);
         assert_eq!(alerts.len(), 1);
@@ -372,10 +371,9 @@ mod tests {
     fn record_without_ssdeep_is_ignored() {
         let mut tracker = BinaryChangeTracker::default();
         // No ssdeep_hash -> nothing to compare, no panic, no alert.
-        assert!(
-            tracker
-                .observe(&[record("p", 7, false, OnDiskState::Match)])
-                .is_empty()
+        assert_eq!(
+            tracker.observe(&[record("p", 7, false, OnDiskState::Match)]),
+            Vec::<daemoneye_lib::models::Alert>::new()
         );
     }
 
@@ -417,24 +415,21 @@ mod tests {
     fn tracker_evicts_exited_executables() {
         let mut tracker = BinaryChangeTracker::default();
         // Seed /bin/x.
-        assert!(
-            tracker
-                .observe(&[record_ssdeep("/bin/x", &ssdeep_of(1))])
-                .is_empty()
+        assert_eq!(
+            tracker.observe(&[record_ssdeep("/bin/x", &ssdeep_of(1))]),
+            Vec::<daemoneye_lib::models::Alert>::new()
         );
         // A scan WITHOUT /bin/x evicts its baseline (it is no longer running).
-        assert!(
-            tracker
-                .observe(&[record_ssdeep("/bin/y", &ssdeep_of(2))])
-                .is_empty()
+        assert_eq!(
+            tracker.observe(&[record_ssdeep("/bin/y", &ssdeep_of(2))]),
+            Vec::<daemoneye_lib::models::Alert>::new()
         );
         // /bin/x returns with an unrelated binary; because its baseline was
         // evicted it re-seeds (no alert) rather than comparing against the old
         // value. If eviction were absent, this would fire a binary-change alert.
-        assert!(
-            tracker
-                .observe(&[record_ssdeep("/bin/x", &ssdeep_of(200))])
-                .is_empty()
+        assert_eq!(
+            tracker.observe(&[record_ssdeep("/bin/x", &ssdeep_of(200))]),
+            Vec::<daemoneye_lib::models::Alert>::new()
         );
     }
 }

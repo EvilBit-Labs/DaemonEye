@@ -254,13 +254,13 @@ async fn test_resource_usage_tracking() {
     // Validate CPU metrics
     assert!(final_metrics.cpu.peak_cpu_percent >= final_metrics.cpu.avg_cpu_percent);
     assert!(final_metrics.cpu.current_cpu_percent >= 15.0);
-    assert!(!final_metrics.cpu.samples.is_empty());
+    assert_ne!(final_metrics.cpu.samples, Vec::<f64>::new());
 
     // Validate memory metrics
     assert!(final_metrics.memory.peak_memory_bytes >= final_metrics.memory.avg_memory_bytes);
     assert!(final_metrics.memory.current_memory_bytes >= 100 * 1024 * 1024);
     assert!(final_metrics.memory.growth_rate_bytes_per_sec >= 0.0);
-    assert!(!final_metrics.memory.samples.is_empty());
+    assert_ne!(final_metrics.memory.samples, Vec::<u64>::new());
 
     // Validate update performance
     let updates_per_second = update_count as f64 / update_time.as_secs_f64();
@@ -500,12 +500,12 @@ async fn test_concurrent_monitoring_operations() {
 
     // Validate concurrent operations didn't corrupt data
     assert!(final_metrics.throughput.total_events > 0);
-    assert!(!final_metrics.cpu.samples.is_empty());
-    assert!(!final_metrics.memory.samples.is_empty());
+    assert_ne!(final_metrics.cpu.samples, Vec::<f64>::new());
+    assert_ne!(final_metrics.memory.samples, Vec::<u64>::new());
 
     if let Some(trigger_metrics) = final_metrics.trigger_latency {
         assert!(trigger_metrics.total_triggers > 0);
-        assert!(!trigger_metrics.samples.is_empty());
+        assert_ne!(trigger_metrics.samples, Vec::<f64>::new());
     }
 
     println!(

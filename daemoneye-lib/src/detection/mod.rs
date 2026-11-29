@@ -679,7 +679,7 @@ mod tests {
 
         for error in errors {
             let error_string = format!("{error}");
-            assert!(!error_string.is_empty());
+            assert_ne!(error_string, "");
         }
     }
 }

@@ -135,14 +135,13 @@ impl HealthMonitor {
     }
 
     /// Start periodic aggregation and optional publishing.
-    #[allow(clippy::unused_async)]
-    pub async fn start_monitoring(&self) -> JoinHandle<()> {
+    pub fn start_monitoring(&self) -> impl Future<Output = JoinHandle<()>> {
         let collector_id = self.collector_id.clone();
         let components = Arc::clone(&self.components);
         let overall_status = Arc::clone(&self.overall_status);
         let interval_duration = self.health_check_interval;
 
-        tokio::spawn(async move {
+        std::future::ready(tokio::spawn(async move {
             let mut ticker = interval(interval_duration);
             // Avoid accumulating ticks if the task is delayed
             ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -168,7 +167,7 @@ impl HealthMonitor {
                 // Lightweight diagnostic
                 tracing::trace!(collector_id = %collector_id, status = ?agg, "Aggregated collector health");
             }
-        })
+        }))
     }
 }
 

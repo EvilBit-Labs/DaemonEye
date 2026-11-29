@@ -384,7 +384,7 @@ async fn derive_a_null_literal_matches_no_row_as_sql_null_does() {
     let null_expr =
         predicate_to_expr(&c.state(), &predicate("name", PredicateOp::Eq, vec![null])).unwrap();
     let null_df = c.read_table(provider).unwrap().filter(null_expr).unwrap();
-    assert!(pids_or_empty(null_df).await.is_empty());
+    assert_eq!(pids_or_empty(null_df).await, Vec::<u64>::new());
 }
 
 async fn pids_or_empty(df: datafusion::prelude::DataFrame) -> Vec<u64> {
@@ -428,7 +428,7 @@ async fn derive_a_row_in_one_window_is_not_in_the_next() {
     let in_first = derive(&c, Arc::clone(&table), &compiled, first, 100).unwrap();
     assert_eq!(pids(in_first).await, vec![1]);
     let in_second = derive(&c, table, &compiled, second, 100).unwrap();
-    assert!(pids(in_second).await.is_empty());
+    assert_eq!(pids(in_second).await, Vec::<u64>::new());
 }
 
 #[tokio::test]

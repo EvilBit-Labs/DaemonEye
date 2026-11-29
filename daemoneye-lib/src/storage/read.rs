@@ -353,7 +353,10 @@ mod tests {
             .map(|i| (start + u64::from(i) * 10, i))
             .collect();
         assert_eq!(all, expected);
-        assert!(c4.is_empty());
+        assert_eq!(
+            c4,
+            Vec::<((u64, u32), crate::models::process::ProcessRecord)>::new()
+        );
     }
 
     #[test]
@@ -447,10 +450,9 @@ mod tests {
         let upper = rd.postings(BASE_HOUR, IndexTerm::name("Bash")).unwrap();
         assert_eq!(lower, vec![(t0 + 1, 1), (t0 + 2, 2)]);
         assert_eq!(lower, upper);
-        assert!(
-            rd.postings(BASE_HOUR, IndexTerm::name("nope"))
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            rd.postings(BASE_HOUR, IndexTerm::name("nope")).unwrap(),
+            Vec::<(u64, u32)>::new()
         );
     }
 
@@ -476,20 +478,21 @@ mod tests {
         let exe = IndexTerm::exe_hash(sha).unwrap();
         assert_eq!(rd.postings(BASE_HOUR, exe).unwrap(), vec![(t0 + 1, 1)]);
         // Bucket with no tables at all, and a bucket whose ppid/exe tables were never created.
-        assert!(
-            rd.postings(BASE_HOUR + 9, IndexTerm::Pid(77))
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            rd.postings(BASE_HOUR + 9, IndexTerm::Pid(77)).unwrap(),
+            Vec::<(u64, u32)>::new()
         );
         let (_d2, st2) = open_store();
         put(&st2, t0 + 1, 1, 1, "only-pid-name");
         let rd2 = st2.open_read().unwrap();
-        assert!(
-            rd2.postings(BASE_HOUR, IndexTerm::Ppid(5))
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            rd2.postings(BASE_HOUR, IndexTerm::Ppid(5)).unwrap(),
+            Vec::<(u64, u32)>::new()
         );
-        assert!(rd2.postings(BASE_HOUR, exe).unwrap().is_empty());
+        assert_eq!(
+            rd2.postings(BASE_HOUR, exe).unwrap(),
+            Vec::<(u64, u32)>::new()
+        );
     }
 
     #[test]
@@ -534,9 +537,15 @@ mod tests {
         let (rows, consumed) = rd
             .fetch(BASE_HOUR + 50, &[(t0 + 1, 1)], usize::MAX)
             .unwrap();
-        assert!(rows.is_empty());
+        assert_eq!(
+            rows,
+            Vec::<((u64, u32), crate::models::process::ProcessRecord)>::new()
+        );
         assert_eq!(consumed, 1, "a missing bucket consumes its keys");
-        assert!(rd.fetch(BASE_HOUR, &[], usize::MAX).unwrap().0.is_empty());
+        assert_eq!(
+            rd.fetch(BASE_HOUR, &[], usize::MAX).unwrap().0,
+            Vec::<((u64, u32), crate::models::process::ProcessRecord)>::new()
+        );
     }
 
     /// The byte budget closes a chunk before the row that would overflow it, so a run of large
@@ -608,10 +617,10 @@ mod tests {
             .collect();
         assert_eq!(window, expected);
         assert_eq!(window.len(), 4, "[30, 70) holds 30, 40, 50 and 60");
-        assert!(
+        assert_eq!(
             rd.postings_in(BASE_HOUR, IndexTerm::Pid(7), t0 + 500, t0 + 600)
-                .unwrap()
-                .is_empty()
+                .unwrap(),
+            Vec::<(u64, u32)>::new()
         );
         assert!(
             rd.postings_in(BASE_HOUR, IndexTerm::Pid(8), t0, t0 + 100)
@@ -636,15 +645,13 @@ mod tests {
             vec![3]
         );
         assert_eq!(st.bucket_ids_in(0, 6 * HOURLY_MS).unwrap(), vec![1, 3, 5]);
-        assert!(
-            st.bucket_ids_in(4 * HOURLY_MS, 4 * HOURLY_MS)
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            st.bucket_ids_in(4 * HOURLY_MS, 4 * HOURLY_MS).unwrap(),
+            Vec::<u64>::new()
         );
-        assert!(
-            st.bucket_ids_in(5 * HOURLY_MS, HOURLY_MS)
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            st.bucket_ids_in(5 * HOURLY_MS, HOURLY_MS).unwrap(),
+            Vec::<u64>::new()
         );
     }
 

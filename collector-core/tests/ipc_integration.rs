@@ -248,7 +248,7 @@ async fn test_protobuf_message_compatibility() {
 
     // Verify serialization works
     let serialized = task.encode_to_vec();
-    assert!(!serialized.is_empty());
+    assert_ne!(serialized, Vec::<u8>::new());
 
     // Verify deserialization works
     let deserialized = DetectionTask::decode(&serialized[..]).expect("Should deserialize");
@@ -274,17 +274,29 @@ async fn test_protobuf_message_compatibility() {
 
     // Verify serialization works
     let serialized = result.encode_to_vec();
-    assert!(!serialized.is_empty());
+    assert_ne!(serialized, Vec::<u8>::new());
 
     // Verify deserialization works
     let deserialized = DetectionResult::decode(&serialized[..]).expect("Should deserialize");
     assert_eq!(deserialized.task_id, "test-task-123");
     assert!(deserialized.success);
     assert!(deserialized.error_message.is_none());
-    assert!(deserialized.processes.is_empty());
-    assert!(deserialized.network_events.is_empty());
-    assert!(deserialized.filesystem_events.is_empty());
-    assert!(deserialized.performance_events.is_empty());
+    assert_eq!(
+        deserialized.processes,
+        Vec::<daemoneye_lib::proto::ProtoProcessRecord>::new()
+    );
+    assert_eq!(
+        deserialized.network_events,
+        Vec::<daemoneye_lib::proto::NetworkRecord>::new()
+    );
+    assert_eq!(
+        deserialized.filesystem_events,
+        Vec::<daemoneye_lib::proto::FilesystemRecord>::new()
+    );
+    assert_eq!(
+        deserialized.performance_events,
+        Vec::<daemoneye_lib::proto::PerformanceRecord>::new()
+    );
 }
 
 #[tokio::test]
@@ -308,7 +320,7 @@ async fn test_collection_capabilities_message() {
 
     // Verify serialization works
     let serialized = capabilities.encode_to_vec();
-    assert!(!serialized.is_empty());
+    assert_ne!(serialized, Vec::<u8>::new());
 
     // Verify deserialization works
     let deserialized = CollectionCapabilities::decode(&serialized[..]).expect("Should deserialize");

@@ -392,29 +392,25 @@ impl ShutdownCoordinator {
     /// Execute graceful shutdown for a collector
     async fn execute_graceful_shutdown(&self, collector_id: &str) -> Result<()> {
         // Phase 1: Preparing
-        self.update_shutdown_phase(collector_id, ShutdownPhase::Preparing)
-            .await?;
+        self.update_shutdown_phase(collector_id, ShutdownPhase::Preparing)?;
 
         // Allow collector to prepare for shutdown
         sleep(Duration::from_millis(100)).await;
 
         // Phase 2: Stopping
-        self.update_shutdown_phase(collector_id, ShutdownPhase::Stopping)
-            .await?;
+        self.update_shutdown_phase(collector_id, ShutdownPhase::Stopping)?;
 
         // Stop active operations
         self.stop_collector_operations(collector_id).await?;
 
         // Phase 3: Cleanup
-        self.update_shutdown_phase(collector_id, ShutdownPhase::Cleanup)
-            .await?;
+        self.update_shutdown_phase(collector_id, ShutdownPhase::Cleanup)?;
 
         // Perform cleanup
         self.cleanup_collector_resources(collector_id).await?;
 
         // Phase 4: Completed
-        self.update_shutdown_phase(collector_id, ShutdownPhase::Completed)
-            .await?;
+        self.update_shutdown_phase(collector_id, ShutdownPhase::Completed)?;
 
         Ok(())
     }
@@ -424,8 +420,7 @@ impl ShutdownCoordinator {
         info!(collector_id = %collector_id, "Executing forced shutdown");
 
         // Update to forced phase
-        self.update_shutdown_phase(collector_id, ShutdownPhase::Forced)
-            .await?;
+        self.update_shutdown_phase(collector_id, ShutdownPhase::Forced)?;
 
         // Send forced shutdown event
         let event = ShutdownEvent::ForcedShutdown {
@@ -439,19 +434,13 @@ impl ShutdownCoordinator {
         self.cleanup_collector_resources(collector_id).await?;
 
         // Mark as completed
-        self.update_shutdown_phase(collector_id, ShutdownPhase::Completed)
-            .await?;
+        self.update_shutdown_phase(collector_id, ShutdownPhase::Completed)?;
 
         Ok(())
     }
 
     /// Update shutdown phase for a collector
-    #[allow(clippy::unused_async)]
-    async fn update_shutdown_phase(
-        &self,
-        collector_id: &str,
-        new_phase: ShutdownPhase,
-    ) -> Result<()> {
+    fn update_shutdown_phase(&self, collector_id: &str, new_phase: ShutdownPhase) -> Result<()> {
         let old_phase = {
             let mut states = self
                 .shutdown_states
@@ -641,13 +630,15 @@ impl ShutdownCoordinator {
     }
 
     /// Get shutdown status for a collector
-    #[allow(clippy::unused_async)]
-    pub async fn get_shutdown_status(&self, collector_id: &str) -> Option<ShutdownPhase> {
+    pub fn get_shutdown_status(
+        &self,
+        collector_id: &str,
+    ) -> impl Future<Output = Option<ShutdownPhase>> {
         let states = self
             .shutdown_states
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        states.get(collector_id).map(|s| s.phase.clone())
+        std::future::ready(states.get(collector_id).map(|s| s.phase.clone()))
     }
 
     /// Wait for all shutdowns to complete

@@ -24,7 +24,7 @@ async fn test_registration_config_default() {
     let config = RegistrationConfig::default();
     assert_eq!(config.collector_id, "procmond");
     assert_eq!(config.collector_type, "process-monitor");
-    assert!(!config.capabilities.is_empty());
+    assert_ne!(config.capabilities, Vec::<String>::new());
     assert_eq!(
         config.heartbeat_interval,
         Duration::from_secs(DEFAULT_HEARTBEAT_INTERVAL_SECS)
@@ -89,8 +89,8 @@ async fn test_build_registration_request() {
     assert_eq!(request.collector_id, "procmond");
     assert_eq!(request.collector_type, "process-monitor");
     assert!(request.pid.is_some());
-    assert!(!request.capabilities.is_empty());
-    assert!(!request.hostname.is_empty());
+    assert_ne!(request.capabilities, Vec::<String>::new());
+    assert_ne!(request.hostname, "");
 }
 
 #[tokio::test]
@@ -146,7 +146,7 @@ async fn test_heartbeat_message_serialization() {
 
     // Should serialize without error
     let payload = postcard::to_allocvec(&heartbeat).expect("Serialization should succeed");
-    assert!(!payload.is_empty());
+    assert_ne!(payload, Vec::<u8>::new());
 
     // Should deserialize back
     let deserialized: HeartbeatMessage =
@@ -302,7 +302,7 @@ async fn test_register_successful() {
     let response = result.unwrap();
     assert!(response.accepted);
     assert_eq!(response.collector_id, "procmond");
-    assert!(!response.assigned_topics.is_empty());
+    assert_ne!(response.assigned_topics, Vec::<String>::new());
 
     // State should be Registered
     assert_eq!(manager.state().await, RegistrationState::Registered);

@@ -638,11 +638,11 @@ impl DaemoneyeEventBus {
 
         // Execute all metric collection operations concurrently
         let (broker_health, transport_stats, client_stats, topic_stats, performance_metrics) = tokio::try_join!(
-            self.get_broker_health_with_stats(&broker_stats),
-            self.get_transport_statistics_with_stats(&broker_stats),
-            self.get_client_statistics_with_stats(&broker_stats),
-            self.get_topic_statistics_with_stats(&broker_stats),
-            self.calculate_performance_metrics(&broker_stats)
+            Self::get_broker_health_with_stats(&broker_stats),
+            Self::get_transport_statistics_with_stats(&broker_stats),
+            Self::get_client_statistics_with_stats(&broker_stats),
+            Self::get_topic_statistics_with_stats(&broker_stats),
+            Self::calculate_performance_metrics(&broker_stats)
         )?;
 
         Ok(DaemoneyeEventBusMetrics {
@@ -659,15 +659,13 @@ impl DaemoneyeEventBus {
     /// Get broker health status with comprehensive health indicators.
     async fn get_broker_health(&self) -> Result<BrokerHealthStatus> {
         let stats = self.broker.statistics().await;
-        self.get_broker_health_with_stats(&stats).await
+        Self::get_broker_health_with_stats(&stats).await
     }
 
     /// Get broker health status using provided statistics (optimized version).
-    #[allow(clippy::unused_async)]
-    async fn get_broker_health_with_stats(
-        &self,
+    fn get_broker_health_with_stats(
         stats: &DaemoneyeEventBusStatistics,
-    ) -> Result<BrokerHealthStatus> {
+    ) -> impl Future<Output = Result<BrokerHealthStatus>> {
         let uptime = Duration::from_secs(stats.uptime_seconds);
 
         // Determine health status based on various indicators
@@ -686,7 +684,7 @@ impl DaemoneyeEventBus {
             HealthStatus::Healthy
         };
 
-        Ok(BrokerHealthStatus {
+        std::future::ready(Ok(BrokerHealthStatus {
             status: health_status,
             uptime,
             last_health_check: std::time::SystemTime::now(),
@@ -694,20 +692,18 @@ impl DaemoneyeEventBus {
             message_throughput: Self::calculate_message_throughput(stats),
             error_rate: 0.0, // Simplified implementation - would need broker API extension for actual error tracking
             memory_usage: Self::estimate_memory_usage(stats),
-        })
+        }))
     }
 
     /// Get transport layer statistics using provided statistics (optimized version).
-    #[allow(clippy::unused_async)]
-    async fn get_transport_statistics_with_stats(
-        &self,
+    fn get_transport_statistics_with_stats(
         broker_stats: &DaemoneyeEventBusStatistics,
-    ) -> Result<TransportStatistics> {
+    ) -> impl Future<Output = Result<TransportStatistics>> {
         // Note: This is a simplified implementation as we don't have direct access
         // to transport layer statistics from the broker interface.
         // In a full implementation, we would need to extend the broker API.
 
-        Ok(TransportStatistics {
+        std::future::ready(Ok(TransportStatistics {
             total_connections: broker_stats.active_subscribers,
             healthy_connections: broker_stats.active_subscribers, // Assume all active are healthy
             failed_connections: 0,                                // Would need broker API extension
@@ -716,49 +712,43 @@ impl DaemoneyeEventBus {
             bytes_received: 0,                                    // Would need broker API extension
             average_latency_ms: 0.0,                              // Would need broker API extension
             connection_errors: 0,                                 // Would need broker API extension
-        })
+        }))
     }
 
     /// Get client statistics using provided statistics (optimized version).
-    #[allow(clippy::unused_async)]
-    async fn get_client_statistics_with_stats(
-        &self,
+    fn get_client_statistics_with_stats(
         broker_stats: &DaemoneyeEventBusStatistics,
-    ) -> Result<ClientStatisticsAggregate> {
-        Ok(ClientStatisticsAggregate {
+    ) -> impl Future<Output = Result<ClientStatisticsAggregate>> {
+        std::future::ready(Ok(ClientStatisticsAggregate {
             total_clients: broker_stats.active_subscribers,
             active_subscriptions: broker_stats.active_subscribers, // Simplified
             total_messages_published: broker_stats.messages_published,
             total_messages_received: broker_stats.messages_delivered,
             average_uptime: Duration::from_secs(broker_stats.uptime_seconds),
             health_check_failures: 0, // Would need broker API extension
-        })
+        }))
     }
 
     /// Get topic routing statistics using provided statistics (optimized version).
-    #[allow(clippy::unused_async)]
-    async fn get_topic_statistics_with_stats(
-        &self,
+    fn get_topic_statistics_with_stats(
         broker_stats: &DaemoneyeEventBusStatistics,
-    ) -> Result<TopicStatistics> {
-        Ok(TopicStatistics {
+    ) -> impl Future<Output = Result<TopicStatistics>> {
+        std::future::ready(Ok(TopicStatistics {
             active_topics: broker_stats.active_topics,
             total_subscriptions: broker_stats.active_subscribers,
             message_routing_efficiency: Self::calculate_routing_efficiency(broker_stats),
             topic_distribution: HashMap::new(), // Would need broker API extension
             wildcard_usage: 0,                  // Would need broker API extension
-        })
+        }))
     }
 
     /// Calculate performance metrics based on broker statistics.
-    #[allow(clippy::unused_async)]
-    async fn calculate_performance_metrics(
-        &self,
+    fn calculate_performance_metrics(
         stats: &DaemoneyeEventBusStatistics,
-    ) -> Result<PerformanceMetrics> {
+    ) -> impl Future<Output = Result<PerformanceMetrics>> {
         let uptime_seconds = stats.uptime_seconds.max(1); // Avoid division by zero
 
-        Ok(PerformanceMetrics {
+        std::future::ready(Ok(PerformanceMetrics {
             messages_per_second: stats.messages_published as f64 / uptime_seconds as f64,
             delivery_rate: if stats.messages_published > 0 {
                 stats.messages_delivered as f64 / stats.messages_published as f64
@@ -768,7 +758,7 @@ impl DaemoneyeEventBus {
             average_subscribers: stats.active_subscribers as f64,
             throughput_efficiency: Self::calculate_throughput_efficiency(stats),
             resource_utilization: Self::estimate_resource_utilization(stats),
-        })
+        }))
     }
 
     /// Calculate message throughput for health monitoring.
@@ -1756,8 +1746,7 @@ mod tests {
 
         // Get broker statistics for performance calculation
         let broker_stats = event_bus.broker.statistics().await;
-        let performance_metrics = event_bus
-            .calculate_performance_metrics(&broker_stats)
+        let performance_metrics = DaemoneyeEventBus::calculate_performance_metrics(&broker_stats)
             .await
             .unwrap();
 

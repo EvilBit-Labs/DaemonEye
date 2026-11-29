@@ -42,7 +42,7 @@ fn test_collection_capabilities_serialization() -> Result<(), Box<dyn std::error
 
     // Test serialization
     let serialized = capabilities.encode_to_vec();
-    assert!(!serialized.is_empty());
+    assert_ne!(serialized, Vec::<u8>::new());
 
     // Test deserialization
     let deserialized = CollectionCapabilities::decode(&serialized[..])
@@ -111,7 +111,7 @@ fn test_extended_task_types() -> Result<(), Box<dyn std::error::Error>> {
         };
 
         let serialized = task.encode_to_vec();
-        assert!(!serialized.is_empty());
+        assert_ne!(serialized, Vec::<u8>::new());
 
         let deserialized = DetectionTask::decode(&serialized[..])
             .map_err(|e| format!("Failed to deserialize DetectionTask: {e}"))?;
@@ -175,7 +175,7 @@ fn test_detection_task_with_multi_domain_filters() -> Result<(), Box<dyn std::er
 
     // Test serialization
     let serialized = task.encode_to_vec();
-    assert!(!serialized.is_empty());
+    assert_ne!(serialized, Vec::<u8>::new());
 
     // Test deserialization
     let deserialized = DetectionTask::decode(&serialized[..])
@@ -289,7 +289,7 @@ fn test_detection_result_with_multi_domain_events() -> Result<(), Box<dyn std::e
 
     // Test serialization
     let serialized = result.encode_to_vec();
-    assert!(!serialized.is_empty());
+    assert_ne!(serialized, Vec::<u8>::new());
 
     // Test deserialization
     let deserialized = DetectionResult::decode(&serialized[..])
@@ -427,9 +427,18 @@ fn test_backward_compatibility_detection_result() -> Result<(), Box<dyn std::err
     assert_eq!(deserialized.task_id, "legacy-result");
     assert!(deserialized.success);
     assert_eq!(deserialized.processes.len(), 1);
-    assert!(deserialized.network_events.is_empty());
-    assert!(deserialized.filesystem_events.is_empty());
-    assert!(deserialized.performance_events.is_empty());
+    assert_eq!(
+        deserialized.network_events,
+        Vec::<daemoneye_lib::proto::NetworkRecord>::new()
+    );
+    assert_eq!(
+        deserialized.filesystem_events,
+        Vec::<daemoneye_lib::proto::FilesystemRecord>::new()
+    );
+    assert_eq!(
+        deserialized.performance_events,
+        Vec::<daemoneye_lib::proto::PerformanceRecord>::new()
+    );
 
     Ok(())
 }
@@ -504,9 +513,9 @@ fn test_empty_filters_serialization() -> Result<(), Box<dyn std::error::Error>> 
     let performance_deserialized = PerformanceFilter::decode(&performance_serialized[..])
         .map_err(|e| format!("Failed to deserialize empty PerformanceFilter: {e}"))?;
 
-    assert!(network_deserialized.protocols.is_empty());
-    assert!(filesystem_deserialized.path_patterns.is_empty());
-    assert!(performance_deserialized.metric_names.is_empty());
+    assert_eq!(network_deserialized.protocols, Vec::<String>::new());
+    assert_eq!(filesystem_deserialized.path_patterns, Vec::<String>::new());
+    assert_eq!(performance_deserialized.metric_names, Vec::<String>::new());
 
     Ok(())
 }
@@ -620,7 +629,7 @@ fn test_message_size_limits() -> Result<(), Box<dyn std::error::Error>> {
 
     // Should be able to serialize and deserialize large messages
     let serialized = large_task.encode_to_vec();
-    assert!(!serialized.is_empty());
+    assert_ne!(serialized, Vec::<u8>::new());
 
     let deserialized = DetectionTask::decode(&serialized[..])
         .map_err(|e| format!("Failed to deserialize large DetectionTask: {e}"))?;
