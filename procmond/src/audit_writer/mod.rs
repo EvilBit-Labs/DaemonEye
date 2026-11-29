@@ -8,6 +8,7 @@
 //! The signing key sits beside the ledger as `<ledger file name>.key`.
 
 mod open;
+pub mod projection;
 #[cfg(test)]
 mod tests;
 
@@ -111,7 +112,7 @@ struct Live {
     missed: u64,
     signing: Signing,
     #[cfg(test)]
-    inject_failures: std::cell::Cell<u32>,
+    inject_failures: std::sync::atomic::AtomicU32,
 }
 
 enum Mode {
@@ -183,6 +184,15 @@ impl AuditWriter {
         match self.mode {
             Mode::Live(ref mut live) => live.append(kind, wal_seq).map_err(AppendError::Failed),
             Mode::Refusing(reason) => Err(AppendError::Refusing(reason)),
+        }
+    }
+
+    /// Makes the next `count` commits fail.
+    #[cfg(test)]
+    pub(crate) fn fail_next_commits(&self, count: u32) {
+        if let Mode::Live(ref live) = self.mode {
+            live.inject_failures
+                .store(count, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -309,10 +319,13 @@ impl Live {
             }
         }
         #[cfg(test)]
-        if self.inject_failures.get() > 0 {
-            self.inject_failures
-                .set(self.inject_failures.get().saturating_sub(1));
-            return Err(CommitError::Injected);
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            let left = self.inject_failures.load(Relaxed);
+            if left > 0 {
+                self.inject_failures.store(left.saturating_sub(1), Relaxed);
+                return Err(CommitError::Injected);
+            }
         }
         txn.commit().map_err(storage)
     }

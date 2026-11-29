@@ -32,6 +32,7 @@ path = "src/main.rs"
 # Core dependencies
 anyhow = { workspace = true }
 async-trait = { workspace = true }
+blake3 = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 

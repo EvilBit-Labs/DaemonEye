@@ -368,7 +368,7 @@ impl RpcServiceHandler {
     /// Converts actor health data to RPC health data format.
     fn convert_health_data(&self, actor_health: &ActorHealthCheckData) -> HealthCheckData {
         // Determine overall health status
-        let status = match actor_health.state {
+        let collector_state_status = match actor_health.state {
             crate::monitor_collector::CollectorState::Running => {
                 if actor_health.event_bus_connected {
                     HealthStatus::Healthy
@@ -380,9 +380,30 @@ impl RpcServiceHandler {
             crate::monitor_collector::CollectorState::ShuttingDown => HealthStatus::Unhealthy,
             crate::monitor_collector::CollectorState::Stopped => HealthStatus::Unresponsive,
         };
+        // A ledger that is not committing degrades an otherwise healthy collector.
+        let status = if collector_state_status == HealthStatus::Healthy
+            && actor_health.audit_ledger.is_some()
+        {
+            HealthStatus::Degraded
+        } else {
+            collector_state_status
+        };
 
         // Build component health map
         let mut components = HashMap::new();
+
+        if let Some(reason) = actor_health.audit_ledger.clone() {
+            components.insert(
+                "audit_ledger".to_owned(),
+                ComponentHealth {
+                    name: "audit_ledger".to_owned(),
+                    status: HealthStatus::Degraded,
+                    message: Some(reason),
+                    last_check: SystemTime::now(),
+                    check_interval_seconds: 30,
+                },
+            );
+        }
 
         // Event bus component
         let event_bus_status = if actor_health.event_bus_connected {

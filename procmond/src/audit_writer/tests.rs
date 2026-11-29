@@ -276,13 +276,7 @@ fn injected_failures_are_counted_then_a_gap_entry_precedes_the_next_append() {
     let path = ledger_path(&dir);
     let mut writer = AuditWriter::open(&path, false);
     append_n(&mut writer, 2);
-    let Some(live) = (match writer.mode {
-        super::Mode::Live(ref live) => Some(live),
-        super::Mode::Refusing(_) => None,
-    }) else {
-        panic!("writer is refusing");
-    };
-    live.inject_failures.set(2);
+    writer.fail_next_commits(2);
 
     assert!(matches!(
         writer.append_action(start(1)),

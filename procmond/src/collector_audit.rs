@@ -1,0 +1,221 @@
+//! The collector's side of the audit ledger: what it records, and when.
+
+use daemoneye_lib::audit::entry::{Action, Privileges};
+use daemoneye_lib::audit::event_hash::EventType;
+use daemoneye_lib::audit::merkle::{Frontier, Hash};
+use tracing::{error, warn};
+
+use crate::audit_writer::projection::{event_type, projection};
+use crate::audit_writer::{AuditWriter, WriterState};
+use crate::wal::WalEntry;
+
+/// The events one collection cycle wrote to the WAL, in sequence order.
+#[derive(Debug, Default)]
+pub struct CycleBatch {
+    first_seq: u64,
+    last_seq: u64,
+    tree: Frontier,
+}
+
+impl CycleBatch {
+    /// Adds the next event. Sequences must arrive in increasing order, as the WAL assigns them.
+    pub fn push(&mut self, sequence: u64, leaf: Hash) {
+        if let Err(e) = self.tree.append(leaf) {
+            error!(sequence, error = %e, "Audit batch cannot hold another event");
+            return;
+        }
+        if self.tree.leaf_count() == 1 {
+            self.first_seq = sequence;
+        }
+        self.last_seq = sequence;
+    }
+
+    fn of_wal_entries(mut entries: Vec<WalEntry>) -> Self {
+        entries.sort_unstable_by_key(|entry| entry.sequence);
+        let mut batch = Self::default();
+        for entry in entries {
+            // An entry without a recorded type is redelivered as a start, so it is hashed as one.
+            let kind = entry
+                .event_type
+                .as_deref()
+                .and_then(event_type)
+                .unwrap_or(EventType::Start);
+            batch.push(
+                entry.sequence,
+                projection(entry.sequence, &entry.event, kind).leaf(),
+            );
+        }
+        batch
+    }
+}
+
+/// BLAKE3 of an executable hash together with its algorithm name.
+fn content_id(algorithm: Option<&str>, hash: &str) -> Hash {
+    let algorithm_name = algorithm.unwrap_or_default();
+    *blake3::hash(format!("{algorithm_name}:{hash}").as_bytes()).as_bytes()
+}
+
+/// The action recording that a running process's executable changed on disk.
+#[must_use]
+pub fn integrity_drift(previous: (Option<&str>, &str), current: (Option<&str>, &str)) -> Action {
+    Action::IntegrityDriftReported {
+        subject: content_id(previous.0, previous.1),
+        observed: content_id(current.0, current.1),
+    }
+}
+
+/// The action recording that a configuration update arrived; it holds no configuration value.
+#[must_use]
+pub fn config_update(rendered_config: &str) -> Action {
+    Action::ConfigUpdateReceived {
+        config_hash: *blake3::hash(rendered_config.as_bytes()).as_bytes(),
+    }
+}
+
+/// Owns the writer and keeps its disk writes off the async threads.
+pub struct CollectorAudit {
+    /// `None` only after a write task was lost.
+    writer: Option<AuditWriter>,
+}
+
+impl std::fmt::Debug for CollectorAudit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CollectorAudit")
+            .field("degraded", &self.degraded())
+            .finish()
+    }
+}
+
+impl CollectorAudit {
+    /// Records the start of this process and the privileges it detected.
+    #[must_use]
+    pub fn start(mut writer: AuditWriter, privilege_names: Vec<String>) -> Self {
+        // A failed append is counted by the writer and shows in `degraded`.
+        let _started = writer.append_action(Action::ProcessStart {
+            pid: std::process::id(),
+        });
+        match Privileges::new(privilege_names) {
+            Ok(privileges) => {
+                let _recorded = writer.append_action(Action::PrivilegesDetected { privileges });
+            }
+            Err(e) => warn!(error = %e, "Detected privileges do not fit an audit entry"),
+        }
+        Self {
+            writer: Some(writer),
+        }
+    }
+
+    /// The last WAL sequence the ledger committed.
+    #[must_use]
+    pub fn last_wal_seq(&self) -> Option<u64> {
+        self.writer.as_ref().and_then(AuditWriter::last_wal_seq)
+    }
+
+    /// Why the ledger is not committing, or `None` when it is.
+    #[must_use]
+    pub fn degraded(&self) -> Option<String> {
+        match self.writer.as_ref().map(AuditWriter::state) {
+            None => Some("audit ledger writer was lost".to_owned()),
+            Some(WriterState::Committing) => None,
+            Some(WriterState::Failing { missed }) => {
+                Some(format!("audit ledger: {missed} commits failed"))
+            }
+            Some(WriterState::Refusing(reason)) => Some(format!("audit ledger refused: {reason}")),
+        }
+    }
+
+    async fn write<F>(&mut self, what: &'static str, work: F)
+    where
+        F: FnOnce(&mut AuditWriter) -> Result<(), crate::audit_writer::AppendError>
+            + Send
+            + 'static,
+    {
+        let Some(mut writer) = self.writer.take() else {
+            return;
+        };
+        let joined = tokio::task::spawn_blocking(move || {
+            let outcome = work(&mut writer);
+            (writer, outcome)
+        })
+        .await;
+        match joined {
+            Ok((returned, outcome)) => {
+                if let Err(e) = outcome {
+                    error!(what, error = %e, "Audit ledger did not record this");
+                }
+                self.writer = Some(returned);
+            }
+            Err(e) => error!(what, error = %e, "Audit ledger write task was lost"),
+        }
+    }
+
+    /// Records one action.
+    pub async fn action(&mut self, action: Action) {
+        self.write("action", move |writer| writer.append_action(action))
+            .await;
+    }
+
+    /// Records the events of one cycle; a cycle that wrote none records nothing.
+    pub async fn batch(&mut self, batch: CycleBatch) {
+        self.append_batch(batch, false).await;
+    }
+
+    /// Records, as one recovered batch, the WAL entries no earlier batch covered.
+    pub async fn recover(&mut self, wal_entries: Vec<WalEntry>) {
+        let committed = self.last_wal_seq();
+        let uncovered = wal_entries
+            .into_iter()
+            .filter(|entry| committed.is_none_or(|last| entry.sequence > last))
+            .collect();
+        self.append_batch(CycleBatch::of_wal_entries(uncovered), true)
+            .await;
+    }
+
+    async fn append_batch(&mut self, batch: CycleBatch, recovered: bool) {
+        let count = batch.tree.leaf_count();
+        if count == 0 {
+            return;
+        }
+        let root = batch.tree.root();
+        self.write("batch", move |writer| {
+            writer.append_batch(batch.first_seq, batch.last_seq, count, root, recovered)
+        })
+        .await;
+    }
+
+    /// Records a clean stop, then writes the final checkpoint.
+    pub async fn stop(&mut self) {
+        self.write("stop", |writer| {
+            writer.append_action(Action::CleanStop {
+                pid: std::process::id(),
+            })?;
+            writer.checkpoint_now()
+        })
+        .await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    #[tokio::test]
+    async fn degraded_until_an_append_succeeds() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let writer = AuditWriter::open(&dir.path().join("audit.redb"), false);
+        let mut audit = CollectorAudit::start(writer, Vec::new());
+        assert_eq!(audit.degraded(), None);
+
+        audit.writer.as_ref().unwrap().fail_next_commits(1);
+        audit.action(config_update("a")).await;
+        assert_eq!(
+            audit.degraded().as_deref(),
+            Some("audit ledger: 1 commits failed")
+        );
+
+        audit.action(config_update("b")).await;
+        assert_eq!(audit.degraded(), None);
+    }
+}

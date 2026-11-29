@@ -102,12 +102,14 @@ pub use signal::{BackpressureSignal, ProcessEventType};
 
 use buffered_event::BufferedEvent;
 
+use crate::audit_writer::projection::projection;
 use crate::wal::WriteAheadLog;
 use collector_core::event::ProcessEvent;
 use daemoneye_eventbus::{
     ClientConfig, CollectionEvent as EventBusCollectionEvent, EventBusClient,
     ProcessEvent as EventBusProcessEvent, SocketConfig,
 };
+use daemoneye_lib::audit::merkle::Hash;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -122,6 +124,18 @@ const MAX_BUFFER_SIZE: usize = 10 * 1024 * 1024;
 
 /// Default Windows named pipe name.
 const DEFAULT_WINDOWS_PIPE: &str = r"\\.\pipe\DaemonEye-broker";
+
+/// One event written to the WAL, and how its hand-off to the broker went.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct Published {
+    /// The WAL sequence assigned to the event.
+    pub sequence: u64,
+    /// The event's audit leaf, over its sanitised form.
+    pub leaf: Hash,
+    /// `Err` when the event could be neither sent nor buffered; it is still in the WAL.
+    pub delivery: EventBusConnectorResult<()>,
+}
 
 /// Connector for publishing events to daemoneye-agent's broker with WAL-backed durability.
 ///
@@ -493,6 +507,22 @@ impl EventBusConnector {
         event: ProcessEvent,
         event_type: ProcessEventType,
     ) -> EventBusConnectorResult<u64> {
+        let published = self.publish_hashed(event, event_type).await?;
+        published.delivery?;
+        Ok(published.sequence)
+    }
+
+    /// [`Self::publish`], also returning the audit leaf of the event as it was written to the
+    /// WAL. The outer error means nothing was written; `delivery` reports the hand-off after it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the WAL write fails.
+    pub async fn publish_hashed(
+        &mut self,
+        event: ProcessEvent,
+        event_type: ProcessEventType,
+    ) -> EventBusConnectorResult<Published> {
         let topic = event_type.topic().to_owned();
         let event_type_str = event_type.to_type_string().to_owned();
 
@@ -522,15 +552,35 @@ impl EventBusConnector {
             );
         }
 
-        // Step 3: Try to publish or buffer
-        if self.connected {
-            self.try_publish_or_buffer(sequence, sanitized_event, topic)
-                .await?;
-        } else {
-            self.buffer_event(sequence, sanitized_event, topic)?;
-        }
+        let leaf = projection(sequence, &sanitized_event, event_type.audit_type()).leaf();
 
-        Ok(sequence)
+        // Step 3: Try to publish or buffer
+        let delivery = if self.connected {
+            self.try_publish_or_buffer(sequence, sanitized_event, topic)
+                .await
+        } else {
+            self.buffer_event(sequence, sanitized_event, topic)
+        };
+
+        Ok(Published {
+            sequence,
+            leaf,
+            delivery,
+        })
+    }
+
+    /// Raises the WAL's next sequence to at least `min_next`.
+    pub fn raise_sequence_floor(&self, min_next: u64) {
+        self.wal.raise_sequence_floor(min_next);
+    }
+
+    /// Every entry the WAL still holds, in sequence order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a WAL file cannot be read.
+    pub async fn wal_entries(&self) -> EventBusConnectorResult<Vec<crate::wal::WalEntry>> {
+        Ok(self.wal.replay_entries().await?)
     }
 
     /// Attempt to publish an event to the broker, buffering on failure.

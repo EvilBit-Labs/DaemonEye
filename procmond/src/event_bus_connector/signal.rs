@@ -33,6 +33,16 @@ pub enum ProcessEventType {
 }
 
 impl ProcessEventType {
+    /// The event type the audit ledger hashes.
+    pub(super) const fn audit_type(self) -> daemoneye_lib::audit::event_hash::EventType {
+        use daemoneye_lib::audit::event_hash::EventType;
+        match self {
+            Self::Start => EventType::Start,
+            Self::Stop => EventType::Stop,
+            Self::Modify => EventType::Modify,
+        }
+    }
+
     /// Get the topic string for this event type.
     pub(super) const fn topic(self) -> &'static str {
         match self {

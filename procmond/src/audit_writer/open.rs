@@ -198,7 +198,7 @@ pub(super) fn open_live(
         missed: 0,
         signing,
         #[cfg(test)]
-        inject_failures: std::cell::Cell::new(0),
+        inject_failures: std::sync::atomic::AtomicU32::new(0),
     };
     Ok((live, startup))
 }

@@ -386,6 +386,13 @@ impl WriteAheadLog {
         })
     }
 
+    /// Raises the next event sequence to at least `min_next`, so a sequence the audit ledger
+    /// already committed is never reused after the WAL directory was emptied.
+    pub fn raise_sequence_floor(&self, min_next: u64) {
+        self.current_event_sequence
+            .fetch_max(min_next, Ordering::SeqCst);
+    }
+
     /// Scan existing WAL files to determine the next file sequence and highest event sequence.
     ///
     /// Returns (next_file_sequence, highest_event_sequence, current_file_metadata)

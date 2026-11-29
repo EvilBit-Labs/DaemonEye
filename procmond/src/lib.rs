@@ -3,6 +3,7 @@
 
 /// Append-only audit ledger writer; the only code that opens the ledger for writing.
 pub mod audit_writer;
+pub mod collector_audit;
 pub mod event_bus_connector;
 pub mod event_source;
 pub(crate) mod hash_pass;

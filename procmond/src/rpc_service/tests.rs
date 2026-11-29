@@ -101,6 +101,7 @@ async fn test_convert_health_data() {
         collection_errors: 2,
         backpressure_events: 5,
         operational_sub_status: None,
+        audit_ledger: None,
     };
 
     let health_data = handler.convert_health_data(&actor_health);
@@ -114,6 +115,38 @@ async fn test_convert_health_data() {
         Some(&100.0_f64)
     );
     assert_eq!(health_data.metrics.get("lifecycle_events"), Some(&50.0_f64));
+}
+
+#[tokio::test]
+async fn health_check_is_degraded_and_names_the_audit_ledger() {
+    let (actor_handle, _rx) = create_test_actor();
+    let (event_bus, _temp_dir) = create_test_event_bus().await;
+    let handler = RpcServiceHandler::with_defaults(actor_handle, event_bus);
+
+    let actor_health = ActorHealthCheckData {
+        state: CollectorState::Running,
+        collection_interval: Duration::from_secs(30),
+        original_interval: Duration::from_secs(30),
+        event_bus_connected: true,
+        buffer_level_percent: Some(25),
+        last_collection: Some(std::time::Instant::now()),
+        collection_cycles: 100,
+        lifecycle_events: 50,
+        collection_errors: 0,
+        backpressure_events: 0,
+        operational_sub_status: None,
+        audit_ledger: Some("audit ledger: 2 commits failed".to_owned()),
+    };
+
+    let health_data = handler.convert_health_data(&actor_health);
+
+    assert_eq!(health_data.status, HealthStatus::Degraded);
+    let ledger = health_data.components.get("audit_ledger").unwrap();
+    assert_eq!(ledger.status, HealthStatus::Degraded);
+    assert_eq!(
+        ledger.message.as_deref(),
+        Some("audit ledger: 2 commits failed")
+    );
 }
 
 #[tokio::test]
@@ -134,6 +167,7 @@ async fn test_convert_health_data_degraded() {
         collection_errors: 10,
         backpressure_events: 15,
         operational_sub_status: None,
+        audit_ledger: None,
     };
 
     let health_data = handler.convert_health_data(&actor_health);
@@ -298,6 +332,7 @@ async fn test_health_check_sends_message_to_actor() {
                 collection_errors: 0,
                 backpressure_events: 0,
                 operational_sub_status: None,
+                audit_ledger: None,
             };
             // Intentionally ignore send result - receiver may have been dropped
             drop(respond_to.send(health_data));
@@ -784,6 +819,7 @@ async fn test_convert_health_data_waiting_for_agent() {
         collection_errors: 0,
         backpressure_events: 0,
         operational_sub_status: None,
+        audit_ledger: None,
     };
 
     let health_data = handler.convert_health_data(&actor_health);
@@ -815,6 +851,7 @@ async fn test_convert_health_data_shutting_down() {
         collection_errors: 5,
         backpressure_events: 10,
         operational_sub_status: None,
+        audit_ledger: None,
     };
 
     let health_data = handler.convert_health_data(&actor_health);
@@ -842,6 +879,7 @@ async fn test_convert_health_data_stopped() {
         collection_errors: 0,
         backpressure_events: 0,
         operational_sub_status: None,
+        audit_ledger: None,
     };
 
     let health_data = handler.convert_health_data(&actor_health);
@@ -869,6 +907,7 @@ async fn test_convert_health_data_no_buffer_level() {
         collection_errors: 0,
         backpressure_events: 0,
         operational_sub_status: None,
+        audit_ledger: None,
     };
 
     let health_data = handler.convert_health_data(&actor_health);
@@ -1075,6 +1114,7 @@ async fn test_response_contains_correlation_metadata() {
                 collection_errors: 0,
                 backpressure_events: 0,
                 operational_sub_status: None,
+                audit_ledger: None,
             };
             drop(respond_to.send(health_data));
         }
@@ -1123,6 +1163,7 @@ async fn test_stats_increment_on_health_check_success() {
                 collection_errors: 0,
                 backpressure_events: 0,
                 operational_sub_status: None,
+                audit_ledger: None,
             };
             drop(respond_to.send(health_data));
         }
@@ -1320,6 +1361,7 @@ async fn test_concurrent_requests_handled() {
                     collection_errors: 0,
                     backpressure_events: 0,
                     operational_sub_status: None,
+                    audit_ledger: None,
                 };
                 drop(respond_to.send(health_data));
             }
@@ -1541,6 +1583,7 @@ async fn test_response_execution_time_tracked() {
                 collection_errors: 0,
                 backpressure_events: 0,
                 operational_sub_status: None,
+                audit_ledger: None,
             };
             drop(respond_to.send(health_data));
         }
