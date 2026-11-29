@@ -200,7 +200,10 @@ fn an_advertised_but_unverified_operation_is_treated_as_unverified() {
     )
     .unwrap();
 
-    assert!(compiled.plan().predicates.is_empty());
+    assert_eq!(
+        compiled.plan().predicates,
+        Vec::<daemoneye_lib::proto::Predicate>::new()
+    );
     assert!(compiled.residual().is_some());
 }
 
@@ -218,7 +221,10 @@ fn a_rule_with_no_pushable_predicate_loads_as_a_projection_only_task() {
     )
     .unwrap();
 
-    assert!(compiled.plan().predicates.is_empty());
+    assert_eq!(
+        compiled.plan().predicates,
+        Vec::<daemoneye_lib::proto::Predicate>::new()
+    );
     assert_eq!(compiled.plan().table, "processes");
     assert_eq!(compiled.collector_id(), "procmond");
     // The residual reads memory_usage, so the projection has to carry it back.
@@ -439,7 +445,7 @@ fn a_rule_loaded_before_any_collector_registers_is_deferred_and_planned_on_regis
         engine.compiled_rule("rule-1").is_some(),
         "a deferred rule is planned once a collector arrives, never dropped"
     );
-    assert!(engine.deferred_rule_ids().is_empty());
+    assert_eq!(engine.deferred_rule_ids(), Vec::<String>::new());
 }
 
 #[test]

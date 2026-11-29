@@ -458,7 +458,10 @@ mod tests {
         let json = r#"{"collectors": []}"#;
         let config: CollectorsConfig = serde_json::from_str(json).unwrap();
 
-        assert!(config.collectors.is_empty());
+        assert_eq!(
+            config.collectors,
+            Vec::<crate::collector_config::CollectorEntry>::new()
+        );
         assert!(config.validate().is_ok());
     }
 
@@ -621,13 +624,19 @@ mod tests {
         // This test relies on DEFAULT_COLLECTORS_CONFIG_PATH not existing in test environment
         let config = CollectorsConfig::load_or_default();
         // Should return empty config without error
-        assert!(config.collectors.is_empty());
+        assert_eq!(
+            config.collectors,
+            Vec::<crate::collector_config::CollectorEntry>::new()
+        );
     }
 
     #[test]
     fn test_default_config() {
         let config = CollectorsConfig::default();
-        assert!(config.collectors.is_empty());
+        assert_eq!(
+            config.collectors,
+            Vec::<crate::collector_config::CollectorEntry>::new()
+        );
     }
 
     #[test]

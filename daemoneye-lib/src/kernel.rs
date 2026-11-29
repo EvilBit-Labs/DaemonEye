@@ -272,7 +272,7 @@ mod tests {
     fn test_kernel_monitor_collect_events_disabled() {
         let mut monitor = KernelMonitor::default();
         let events = monitor.collect_events().expect("Failed to collect events");
-        assert!(events.is_empty());
+        assert_eq!(events, Vec::<crate::kernel::KernelEvent>::new());
     }
 
     #[test]
@@ -281,7 +281,7 @@ mod tests {
             monitor.start().expect("Failed to start monitor");
             let events = monitor.collect_events().expect("Failed to collect events");
             // Currently returns empty vector, but tests the enabled path
-            assert!(events.is_empty());
+            assert_eq!(events, Vec::<crate::kernel::KernelEvent>::new());
         }
     }
 

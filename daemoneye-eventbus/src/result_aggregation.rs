@@ -279,8 +279,7 @@ impl ResultAggregator {
     }
 
     /// Start result collection background task
-    #[allow(clippy::unused_async)]
-    async fn start_result_collection_task(&self) -> Result<()> {
+    fn start_result_collection_task(&self) -> impl Future<Output = Result<()>> {
         let broker = Arc::clone(&self.broker);
 
         tokio::spawn(async move {
@@ -302,12 +301,11 @@ impl ResultAggregator {
             info!("Result collection task started");
         });
 
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
     /// Start correlation processing background task
-    #[allow(clippy::unused_async)]
-    async fn start_correlation_processing_task(&self) -> Result<()> {
+    fn start_correlation_processing_task(&self) -> impl Future<Output = Result<()>> {
         let pending_results = Arc::clone(&self.pending_results);
         let correlation_tracker = Arc::clone(&self.correlation_tracker);
         let result_sender = Arc::clone(&self.result_sender);
@@ -441,12 +439,11 @@ impl ResultAggregator {
             }
         });
 
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
     /// Start health monitoring background task
-    #[allow(clippy::unused_async)]
-    async fn start_health_monitoring_task(&self) -> Result<()> {
+    fn start_health_monitoring_task(&self) -> impl Future<Output = Result<()>> {
         let collector_health = Arc::clone(&self.collector_health);
         let task_distributor = Arc::clone(&self.task_distributor);
         let stats = Arc::clone(&self.stats);
@@ -522,12 +519,11 @@ impl ResultAggregator {
             }
         });
 
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
     /// Start deduplication cleanup background task
-    #[allow(clippy::unused_async)]
-    async fn start_deduplication_cleanup_task(&self) -> Result<()> {
+    fn start_deduplication_cleanup_task(&self) -> impl Future<Output = Result<()>> {
         let deduplication_cache = Arc::clone(&self.deduplication_cache);
         let deduplication_window = self.config.deduplication_window;
 
@@ -551,7 +547,7 @@ impl ResultAggregator {
             }
         });
 
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
     /// Collect a result from a collector

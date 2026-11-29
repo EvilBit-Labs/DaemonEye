@@ -265,7 +265,7 @@ async fn test_linux_collector_current_process() {
 
     let event = result.unwrap();
     assert_eq!(event.pid, current_pid);
-    assert!(!event.name.is_empty());
+    assert_ne!(event.name, "");
     assert!(event.accessible);
 
     // Linux-specific checks for current process

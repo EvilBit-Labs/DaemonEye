@@ -114,18 +114,17 @@ impl EventBusClient {
         };
 
         // Start background tasks
-        client.start_background_tasks(shutdown_rx).await?;
+        client.start_background_tasks(&shutdown_rx).await?;
 
         info!("EventBus client created: {}", client_id);
         Ok(client)
     }
 
     /// Start background tasks for health monitoring and message processing
-    #[allow(clippy::unused_async)]
-    async fn start_background_tasks(
+    fn start_background_tasks(
         &mut self,
-        shutdown_rx: tokio::sync::broadcast::Receiver<()>,
-    ) -> Result<()> {
+        shutdown_rx: &tokio::sync::broadcast::Receiver<()>,
+    ) -> impl Future<Output = Result<()>> {
         // Health monitoring task
         let health_task = {
             let transport = Arc::clone(&self.transport);
@@ -274,7 +273,7 @@ impl EventBusClient {
 
         self.task_handles.push(health_task);
         self.task_handles.push(message_task);
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
     /// Publish a message to a topic with backpressure control

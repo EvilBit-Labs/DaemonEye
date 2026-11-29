@@ -361,7 +361,7 @@ mod tests {
     fn test_network_monitor_collect_events_disabled() {
         let mut monitor = NetworkMonitor::default();
         let events = monitor.collect_events().expect("Failed to collect events");
-        assert!(events.is_empty());
+        assert_eq!(events, Vec::<crate::network::NetworkEvent>::new());
     }
 
     #[test]
@@ -370,7 +370,7 @@ mod tests {
         let connections = monitor
             .get_active_connections()
             .expect("Failed to get active connections");
-        assert!(connections.is_empty());
+        assert_eq!(connections, Vec::<crate::network::NetworkConnection>::new());
     }
 
     #[test]
@@ -379,7 +379,7 @@ mod tests {
             monitor.start().expect("Failed to start monitor");
             let events = monitor.collect_events().expect("Failed to collect events");
             // Should return empty vector in our placeholder implementation
-            assert!(events.is_empty());
+            assert_eq!(events, Vec::<crate::network::NetworkEvent>::new());
         }
     }
 
@@ -391,7 +391,7 @@ mod tests {
             let connections = monitor
                 .get_active_connections()
                 .expect("Failed to get active connections");
-            assert!(connections.is_empty());
+            assert_eq!(connections, Vec::<crate::network::NetworkConnection>::new());
         }
     }
 

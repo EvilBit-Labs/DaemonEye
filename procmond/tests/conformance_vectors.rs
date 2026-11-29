@@ -56,7 +56,10 @@ fn the_registration_descriptor_carries_the_results() {
 
     // Assert
     assert_eq!(descriptor.collector_id, COLLECTOR_ID);
-    assert!(!descriptor.conformance_results.is_empty());
+    assert_ne!(
+        descriptor.conformance_results,
+        Vec::<daemoneye_eventbus::rpc::ConformanceResult>::new()
+    );
     assert!(
         descriptor
             .conformance_results

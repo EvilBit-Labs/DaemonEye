@@ -794,7 +794,10 @@ mod tests {
         assert_eq!(result.task_id, "test-123");
         assert!(result.success);
         assert!(result.error_message.is_none());
-        assert!(result.processes.is_empty());
+        assert_eq!(
+            result.processes,
+            Vec::<crate::proto::generated::ProcessRecord>::new()
+        );
 
         // Test failure result
         let result = DetectionResult::failure("test-456", "Permission denied");

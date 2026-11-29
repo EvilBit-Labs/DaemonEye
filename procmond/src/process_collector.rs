@@ -1272,7 +1272,7 @@ mod tests {
         let collector = create_process_collector(config);
 
         // Should create some valid collector
-        assert!(!collector.name().is_empty());
+        assert_ne!(collector.name(), "");
 
         let capabilities = collector.capabilities();
         assert!(capabilities.basic_info);

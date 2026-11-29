@@ -223,7 +223,7 @@ async fn test_cross_process_rpc_workflow() -> anyhow::Result<()> {
     match health_result {
         Ok(health_data) => {
             // Health check succeeded
-            assert!(!health_data.collector_id.is_empty());
+            assert_ne!(health_data.collector_id, "");
         }
         Err(e) => {
             // Health check may fail if collector hasn't fully started

@@ -1025,7 +1025,7 @@ mod tests {
         let metrics = metrics.unwrap();
         assert_eq!(metrics.total_triggers, 1);
         assert!(metrics.avg_latency_ms >= 10.0);
-        assert!(!metrics.samples.is_empty());
+        assert_ne!(metrics.samples, Vec::<f64>::new());
     }
 
     #[test]

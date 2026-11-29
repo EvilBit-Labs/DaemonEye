@@ -54,7 +54,7 @@ fn test_rpc_request_creation() {
         .duration_since(request.timestamp)
         .unwrap_or(Duration::ZERO);
     assert!(delta >= Duration::from_secs(9) && delta <= Duration::from_secs(11));
-    assert!(!request.correlation_metadata.correlation_id.is_empty());
+    assert_ne!(request.correlation_metadata.correlation_id, "");
 }
 
 #[test]

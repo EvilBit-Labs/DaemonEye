@@ -327,8 +327,8 @@ impl BrokerManager {
     /// have completed their privileged initialization (e.g., binding to
     /// privileged ports, accessing protected resources).
     #[allow(dead_code)]
-    #[allow(clippy::unused_async)] // Future implementation will use async for platform-specific privilege dropping
-    pub async fn drop_privileges(&self) -> Result<()> {
+    #[allow(clippy::unused_self)] // Stub: the real implementation will read manager state
+    pub fn drop_privileges(&self) -> impl Future<Output = Result<()>> {
         info!("Privilege dropping requested (stub - not yet implemented)");
 
         // Future implementation will:
@@ -340,7 +340,7 @@ impl BrokerManager {
         // For now, just log and succeed
         debug!("Privilege dropping is not implemented - running with current privileges");
 
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
     /// Get the default startup timeout from the collectors configuration.

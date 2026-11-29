@@ -362,12 +362,12 @@ mod tests {
             TYPES
         }
 
-        async fn handle_trigger(
+        fn handle_trigger(
             &self,
             request: &TriggerRequest,
-        ) -> Result<AnalysisResult, TriggerHandleError> {
+        ) -> impl Future<Output = Result<AnalysisResult, TriggerHandleError>> {
             let _ = self.calls.fetch_add(1, Ordering::Relaxed);
-            Ok(AnalysisResult {
+            std::future::ready(Ok(AnalysisResult {
                 stage_id: "mock-stage".to_owned(),
                 analysis_type: request.analysis_type.clone(),
                 collector_id: self.name.to_owned(),
@@ -376,7 +376,7 @@ mod tests {
                 completed_at: SystemTime::now(),
                 execution_duration: Duration::from_millis(1),
                 confidence: 1.0,
-            })
+            }))
         }
     }
 

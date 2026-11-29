@@ -475,7 +475,7 @@ async fn tls_verifies_the_server_against_the_configured_ca() {
         ),
         "{error:?}"
     );
-    assert!(server.messages().is_empty());
+    assert_eq!(server.messages(), Vec::<String>::new());
 }
 
 /// A `ca_file` for another authority does not trust the server: the file replaces the roots.
@@ -489,7 +489,7 @@ async fn a_ca_file_for_another_authority_does_not_trust_the_server() {
     wrong_ca.ca_file = Some(other.write_ca(dir.path()));
     let error = delivery_error(sink(wrong_ca).send(&alert()).await);
     assert_eq!(error, DeliveryError::tls_verification());
-    assert!(server.messages().is_empty());
+    assert_eq!(server.messages(), Vec::<String>::new());
 }
 
 /// A TLS connection is reused across sends: the post-handshake records a TLS 1.3 server sends

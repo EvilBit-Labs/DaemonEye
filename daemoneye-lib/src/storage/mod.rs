@@ -1380,7 +1380,10 @@ mod tests {
         assert_eq!(hits.len(), 2, "both pid-1234 rows returned via idx:pid");
         assert!(hits.iter().all(|r| r.pid.raw() == 1234));
         assert_eq!(store.find_by_pid(9999).expect("find pid").len(), 1);
-        assert!(store.find_by_pid(4242).expect("find miss").is_empty());
+        assert_eq!(
+            store.find_by_pid(4242).expect("find miss"),
+            Vec::<crate::models::process::ProcessRecord>::new()
+        );
     }
 
     #[test]
@@ -1408,11 +1411,9 @@ mod tests {
         assert_eq!(nginx.len(), 2, "both nginx rows returned");
         assert!(nginx.iter().all(|r| r.name == "nginx"));
         assert_eq!(store.find_by_name("redis").expect("find redis").len(), 1);
-        assert!(
-            store
-                .find_by_name("absent")
-                .expect("find absent")
-                .is_empty()
+        assert_eq!(
+            store.find_by_name("absent").expect("find absent"),
+            Vec::<crate::models::process::ProcessRecord>::new()
         );
     }
 
@@ -1439,7 +1440,10 @@ mod tests {
         let dropped = store.drop_expired(hour.saturating_mul(1001)).expect("drop");
         assert_eq!(dropped, 1);
         // The expired bucket's index is gone; the recent one survives.
-        assert!(store.find_by_pid(7).expect("find 7 after").is_empty());
+        assert_eq!(
+            store.find_by_pid(7).expect("find 7 after"),
+            Vec::<crate::models::process::ProcessRecord>::new()
+        );
         assert_eq!(store.find_by_pid(8).expect("find 8 after").len(), 1);
     }
 
@@ -1604,8 +1608,14 @@ mod tests {
         );
 
         // Empty / inverted windows.
-        assert!(store.scan_range(10, 10).expect("empty").is_empty());
-        assert!(store.scan_range(5_000, 1_000).expect("inverted").is_empty());
+        assert_eq!(
+            store.scan_range(10, 10).expect("empty"),
+            Vec::<crate::models::process::ProcessRecord>::new()
+        );
+        assert_eq!(
+            store.scan_range(5_000, 1_000).expect("inverted"),
+            Vec::<crate::models::process::ProcessRecord>::new()
+        );
     }
 
     #[test]
@@ -1632,7 +1642,10 @@ mod tests {
             vec![(100, 1), (hour, 9)],
             "ascending (ts, seq) pointers"
         );
-        assert!(store.pid_postings(999).expect("miss").is_empty());
+        assert_eq!(
+            store.pid_postings(999).expect("miss"),
+            Vec::<(u64, u32)>::new()
+        );
     }
 
     #[test]
@@ -1808,9 +1821,18 @@ mod tests {
         let db_path = temp_dir.path().join("events.redb");
         let store = EventStore::new(&db_path).expect("create store");
         // Reads against never-created tables are empty, not errors.
-        assert!(store.get_all_rules().expect("rules").is_empty());
-        assert!(store.get_all_alerts().expect("alerts").is_empty());
-        assert!(store.get_all_scans().expect("scans").is_empty());
+        assert_eq!(
+            store.get_all_rules().expect("rules"),
+            Vec::<crate::models::rule::DetectionRule>::new()
+        );
+        assert_eq!(
+            store.get_all_alerts().expect("alerts"),
+            Vec::<crate::models::alert::Alert>::new()
+        );
+        assert_eq!(
+            store.get_all_scans().expect("scans"),
+            Vec::<crate::storage::ScanMetadata>::new()
+        );
         assert!(store.get_rule("x").expect("rule").is_none());
     }
 
@@ -1961,7 +1983,7 @@ mod tests {
 
         for error in errors {
             let error_string = format!("{error}");
-            assert!(!error_string.is_empty());
+            assert_ne!(error_string, "");
         }
     }
 
@@ -2040,7 +2062,7 @@ mod tests {
 
         // Test that get_all_alerts returns empty vector (currently stubbed)
         let alerts = manager.get_all_alerts().expect("Failed to get all alerts");
-        assert!(alerts.is_empty());
+        assert_eq!(alerts, Vec::<crate::models::alert::Alert>::new());
     }
 
     #[test]
@@ -2136,7 +2158,10 @@ mod tests {
         let processes = manager
             .get_all_processes()
             .expect("Failed to get all processes");
-        assert!(processes.is_empty());
+        assert_eq!(
+            processes,
+            Vec::<crate::models::process::ProcessRecord>::new()
+        );
     }
 
     #[test]
@@ -2147,7 +2172,7 @@ mod tests {
 
         // Test that get_all_rules returns empty vector (currently stubbed)
         let rules = manager.get_all_rules().expect("Failed to get all rules");
-        assert!(rules.is_empty());
+        assert_eq!(rules, Vec::<crate::models::rule::DetectionRule>::new());
     }
 
     #[test]
@@ -2191,7 +2216,7 @@ mod tests {
         let metadata = manager
             .get_all_scan_metadata()
             .expect("Failed to get scan metadata");
-        assert!(metadata.is_empty());
+        assert_eq!(metadata, Vec::<crate::storage::ScanMetadata>::new());
     }
 
     #[test]

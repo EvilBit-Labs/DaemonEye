@@ -135,7 +135,7 @@ impl HealthMonitor {
     }
 
     /// Start periodic aggregation and optional publishing.
-    #[allow(clippy::unused_async)]
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
     pub async fn start_monitoring(&self) -> JoinHandle<()> {
         let collector_id = self.collector_id.clone();
         let components = Arc::clone(&self.components);
@@ -232,5 +232,12 @@ mod tests {
             ),
             HealthStatus::Unhealthy
         );
+    }
+
+    #[test]
+    fn start_monitoring_does_not_spawn_until_polled() {
+        let monitor = HealthMonitor::new("c".to_owned(), Duration::from_millis(10));
+        // No runtime on this thread: an eager `tokio::spawn` would panic here.
+        drop(monitor.start_monitoring());
     }
 }

@@ -163,7 +163,7 @@ pub struct TransportServer {
 
 impl TransportServer {
     /// Create a new transport server
-    #[allow(clippy::unused_async)]
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
     pub async fn new(config: SocketConfig) -> Result<Self> {
         let socket_path = config.get_socket_path();
 
@@ -368,7 +368,7 @@ impl TransportServer {
     }
 
     /// Shutdown the server
-    #[allow(clippy::unused_async)]
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
     pub async fn shutdown(&mut self) -> Result<()> {
         info!("Transport server shutdown");
 
@@ -910,8 +910,7 @@ impl TransportClient {
     }
 
     /// Close the transport connection
-    #[allow(clippy::unused_async)]
-    pub async fn close(mut self) -> Result<()> {
+    pub fn close(mut self) -> impl Future<Output = Result<()>> {
         self.connected = false;
         self.buffer.clear();
 
@@ -921,7 +920,7 @@ impl TransportClient {
         }
 
         debug!("Transport connection closed");
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 
@@ -1040,7 +1039,7 @@ impl ClientConnectionManager {
     }
 
     /// Insert an accepted client connection (from server accept)
-    #[allow(clippy::unused_async)]
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
     pub async fn insert_accepted_client(
         &mut self,
         client_id: String,
@@ -1077,7 +1076,7 @@ impl ClientConnectionManager {
     }
 
     /// Subscribe a client to topic patterns
-    #[allow(clippy::unused_async)]
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
     pub async fn subscribe_client(
         &mut self,
         client_id: &str,
@@ -1099,7 +1098,7 @@ impl ClientConnectionManager {
     }
 
     /// Unsubscribe a client from all topics
-    #[allow(clippy::unused_async)]
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
     pub async fn unsubscribe_client(&mut self, client_id: &str) -> Result<()> {
         if let Some(patterns) = self.subscriptions.get_mut(client_id) {
             debug!("Unsubscribing client {} from all topics", client_id);

@@ -895,8 +895,8 @@ async fn test_rpc_timeout_handling() {
         .duration_since(request.timestamp)
         .unwrap_or(Duration::ZERO);
     assert!(delta >= Duration::from_millis(4500) && delta <= Duration::from_millis(5500));
-    assert!(!request.request_id.is_empty());
-    assert!(!request.correlation_metadata.correlation_id.is_empty());
+    assert_ne!(request.request_id, "");
+    assert_ne!(request.correlation_metadata.correlation_id, "");
 }
 
 #[tokio::test]
@@ -1292,7 +1292,7 @@ async fn test_rpc_response_correlation() -> Result<()> {
     for handle in handles {
         let request_id = handle.await.unwrap()?;
         // Each request should have received its own response
-        assert!(!request_id.is_empty());
+        assert_ne!(request_id, "");
     }
 
     Ok(())

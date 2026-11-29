@@ -178,7 +178,6 @@ impl CollectorRpcService {
             }
             CollectorOperation::GetCapabilities => {
                 self.handle_capabilities_request(request, start_time, deadline)
-                    .await
             }
             CollectorOperation::GracefulShutdown => {
                 self.handle_graceful_shutdown_request(request, start_time, deadline)
@@ -847,8 +846,7 @@ impl CollectorRpcService {
     }
 
     /// Handle capabilities request
-    #[allow(clippy::unused_async)]
-    async fn handle_capabilities_request(
+    fn handle_capabilities_request(
         &self,
         request: RpcRequest,
         start_time: SystemTime,

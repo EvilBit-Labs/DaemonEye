@@ -120,7 +120,7 @@ async fn test_mark_collector_ready() {
     assert!(all_ready);
 
     assert!(manager.all_collectors_ready().await);
-    assert!(manager.pending_collectors().await.is_empty());
+    assert_eq!(manager.pending_collectors().await, Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -375,7 +375,7 @@ async fn test_registration_marks_collector_ready() {
     assert!(response.accepted);
 
     // Both collectors should now be ready
-    assert!(manager.pending_collectors().await.is_empty());
+    assert_eq!(manager.pending_collectors().await, Vec::<String>::new());
     assert!(manager.all_collectors_ready().await);
 
     // Should be able to transition to Ready state now

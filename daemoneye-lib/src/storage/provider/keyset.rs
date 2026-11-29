@@ -41,8 +41,8 @@ mod tests {
         let a = [(1, 0), (1, 1), (2, 0), (5, 3), (9, 9)];
         let b = [(1, 1), (2, 0), (2, 1), (9, 9), (10, 0)];
         assert_eq!(intersect_sorted(&a, &b), vec![(1, 1), (2, 0), (9, 9)]);
-        assert!(intersect_sorted(&a, &[]).is_empty());
-        assert!(intersect_sorted(&[], &b).is_empty());
+        assert_eq!(intersect_sorted(&a, &[]), Vec::<(u64, u32)>::new());
+        assert_eq!(intersect_sorted(&[], &b), Vec::<(u64, u32)>::new());
     }
 
     #[test]
@@ -53,6 +53,6 @@ mod tests {
             union_sorted(&[&a, &b]),
             vec![(1, 0), (2, 0), (3, 0), (3, 1)]
         );
-        assert!(union_sorted(&[]).is_empty());
+        assert_eq!(union_sorted(&[]), Vec::<(u64, u32)>::new());
     }
 }

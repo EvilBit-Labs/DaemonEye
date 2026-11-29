@@ -94,7 +94,7 @@ If we decline, we will explain why and point you to a more appropriate reporting
 ### For Developers
 
 - Security-relevant changes get reviewed before merge.
-- CI runs `cargo audit` and `cargo deny check` on every commit, with no allow-listed advisories. New advisories fail the build.
+- CI runs `cargo deny check` after every CI run. It runs `cargo audit` when a push changes `Cargo.toml`, `Cargo.lock`, `audit.toml` or `.github/workflows/audit.yml`, and on a daily schedule. A new vulnerability advisory fails the build, and so does an unmaintained or unsound advisory against a direct workspace dependency; the same two kinds against a transitive dependency produce warnings. The only allow-listed advisories are those under "Accepted Risks" below.
 - Security-critical components (input parsers, IPC framing, SQL validation) are covered by unit tests; fuzzing of these components is planned.
 
 ## Security Advisories
@@ -111,7 +111,11 @@ We work under coordinated disclosure: report privately first, give us reasonable
 
 ## Accepted Risks (Dependencies)
 
-We have no outstanding accepted risks.
+| Advisory          | Crate    | Why it is accepted                                                                                               | Removal condition                                                               |
+| ----------------- | -------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| RUSTSEC-2026-0543 | `chrono` | Unmaintained notice with no patched release. Arrow and DataFusion require `chrono`, so it cannot be dropped yet. | `chrono` is maintained again, or Arrow drops it and the workspace moves off it. |
+
+Tracked in [#375](https://github.com/EvilBit-Labs/DaemonEye/issues/375). The ignore entry lives in `deny.toml`. `cargo audit` reports this notice as a warning and needs no entry in `audit.toml`.
 
 ### Advisory Resolution History
 
@@ -121,7 +125,7 @@ We have no outstanding accepted risks.
 
 ### Operational Controls
 
-- CI enforces `cargo audit` and `cargo deny check` with no allow-listed advisories.
+- CI enforces `cargo audit` and `cargo deny check`; the only allow-listed advisories are those under "Accepted Risks" above.
 - New vulnerabilities or unsound advisories fail CI; we do not silently ignore them.
 - If we ever need to accept a risk, the rationale, scope, and removal plan get tracked in a public issue.
 

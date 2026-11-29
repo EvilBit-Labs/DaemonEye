@@ -89,7 +89,10 @@ async fn redelivery_is_a_duplicate_not_a_gap() {
                 .unwrap();
         }
         let report = handle.flush().await.unwrap();
-        assert!(report.gaps.is_empty());
+        assert_eq!(
+            report.gaps,
+            Vec::<crate::storage::ingest::SequenceGap>::new()
+        );
     }
     assert_eq!(store.event_count().unwrap(), 10);
     assert_eq!(
@@ -140,7 +143,10 @@ async fn a_skipped_sequence_is_a_gap_naming_expected_and_observed() {
         0
     );
     // The gap is reported once: the next flush starts clean.
-    assert!(handle.flush().await.unwrap().gaps.is_empty());
+    assert_eq!(
+        handle.flush().await.unwrap().gaps,
+        Vec::<crate::storage::ingest::SequenceGap>::new()
+    );
     handle.flush_and_stop().await;
 }
 
@@ -149,7 +155,10 @@ async fn the_first_record_of_a_collector_is_not_a_gap() {
     let (_dir, store) = store_at("first.redb");
     let handle = spawn(Arc::clone(&store), slow_window());
     handle.submit(rec("c", 9_000, 0, BASE_MS)).await.unwrap();
-    assert!(handle.flush().await.unwrap().gaps.is_empty());
+    assert_eq!(
+        handle.flush().await.unwrap().gaps,
+        Vec::<crate::storage::ingest::SequenceGap>::new()
+    );
     handle.flush_and_stop().await;
 }
 
@@ -167,7 +176,10 @@ async fn consecutive_epochs_are_contiguous_but_a_skipped_epoch_is_a_gap() {
         .submit(rec("c", epoch(5), 1, BASE_MS + 1))
         .await
         .unwrap();
-    assert!(handle.flush().await.unwrap().gaps.is_empty());
+    assert_eq!(
+        handle.flush().await.unwrap().gaps,
+        Vec::<crate::storage::ingest::SequenceGap>::new()
+    );
     handle
         .submit(rec("c", epoch(7), 2, BASE_MS + 2))
         .await

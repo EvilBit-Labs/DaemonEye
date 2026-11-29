@@ -893,7 +893,10 @@ mod tests {
             result.expect("Detection task should succeed for enumerate processes");
         assert_eq!(detection_result.task_id, "test-task");
         assert!(detection_result.success);
-        assert!(!detection_result.processes.is_empty());
+        assert_ne!(
+            detection_result.processes,
+            Vec::<daemoneye_lib::proto::ProtoProcessRecord>::new()
+        );
     }
 
     #[tokio::test]
@@ -1189,7 +1192,10 @@ mod tests {
         let detection_result = result.expect("Process enumeration should succeed");
         assert_eq!(detection_result.task_id, "test-task");
         assert!(detection_result.success);
-        assert!(!detection_result.processes.is_empty());
+        assert_ne!(
+            detection_result.processes,
+            Vec::<daemoneye_lib::proto::ProtoProcessRecord>::new()
+        );
     }
 
     #[tokio::test]
@@ -1364,7 +1370,7 @@ mod tests {
         assert_eq!(record.ppid, None);
         assert_eq!(record.name, "minimal");
         assert_eq!(record.executable_path, None);
-        assert!(record.command_line.is_empty());
+        assert_eq!(record.command_line, Vec::<String>::new());
         assert_eq!(record.start_time, None);
         assert_eq!(record.cpu_usage, None);
         assert_eq!(record.memory_usage, None);

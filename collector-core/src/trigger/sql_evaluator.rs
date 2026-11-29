@@ -109,7 +109,7 @@ impl SqlTriggerEvaluator {
         let mut compiled_conditions = Vec::new();
 
         for condition in conditions {
-            let compiled = match self.compile_condition(condition.clone()) {
+            let compiled = match self.compile_condition(condition) {
                 Ok(compiled) => compiled,
                 Err(error) => {
                     // Surface the parse failure instead of silently registering

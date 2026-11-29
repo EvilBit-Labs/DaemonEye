@@ -230,7 +230,7 @@ impl RegistrationManager {
                 "Attempting registration"
             );
 
-            match self.send_registration_request(&request).await {
+            match self.send_registration_request(&request) {
                 Ok(response) => {
                     if response.accepted {
                         // Registration successful
@@ -307,8 +307,7 @@ impl RegistrationManager {
     /// 1. Publish to the registration topic
     /// 2. Wait for a response on a reply topic
     /// 3. Handle timeout and retry logic
-    #[allow(clippy::unused_async)] // Will be async when EventBusConnector supports RPC
-    async fn send_registration_request(
+    fn send_registration_request(
         &self,
         request: &RegistrationRequest,
     ) -> RegistrationResult<RegistrationResponse> {

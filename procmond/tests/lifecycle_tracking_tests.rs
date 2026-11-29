@@ -407,7 +407,7 @@ fn test_stop_detection_process_terminates() {
     let events = tracker
         .update_and_detect_changes(initial_processes)
         .expect("First update should succeed");
-    assert!(events.is_empty());
+    assert_eq!(events, Vec::<procmond::ProcessLifecycleEvent>::new());
     assert_eq!(tracker.tracked_process_count(), 3);
 
     // Second cycle: vim process terminated
@@ -1249,7 +1249,7 @@ fn test_lifecycle_handles_empty_lists() {
 
     // Start with empty
     let events1 = tracker.update_and_detect_changes(vec![]).unwrap();
-    assert!(events1.is_empty());
+    assert_eq!(events1, Vec::<procmond::ProcessLifecycleEvent>::new());
     assert_eq!(tracker.tracked_process_count(), 0);
 
     // Add some processes
@@ -1339,7 +1339,7 @@ fn test_lifecycle_high_volume_processes() {
         .unwrap();
     let duration1 = start.elapsed();
 
-    assert!(events1.is_empty());
+    assert_eq!(events1, Vec::<procmond::ProcessLifecycleEvent>::new());
     assert_eq!(tracker.tracked_process_count(), 1000);
     println!("First cycle (1000 processes): {duration1:?}");
 

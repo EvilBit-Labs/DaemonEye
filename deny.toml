@@ -86,11 +86,11 @@ yanked = "deny"
 # Allow unmaintained crates from workspace but with explicit exceptions
 unmaintained = "workspace"
 
-# Advisory handling is managed via audit.toml
-# cargo-deny relies on cargo-audit for advisory detection
-
-# No ignored advisories — all RUSTSEC issues resolved.
-ignore = [  ]
+# Accepted advisories are listed here and in SECURITY.md ("Accepted Risks").
+# Each needs a reason naming what would let the entry be removed.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no patched release, and arrow/datafusion require it; remove once chrono is maintained again or arrow drops it and the workspace migrates to jiff/time" },
+]
 
 [sources]
 # Allow crates from crates.io

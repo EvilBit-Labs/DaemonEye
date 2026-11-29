@@ -131,7 +131,6 @@ proptest = "1.11.0"
 # Protocol Buffers
 prost = "0.14.4"
 prost-build = "0.14.4"
-prost-types = "0.14.4"
 
 # Bounded in-memory cache (hash result store).
 # Exact-pinned per AGENTS.md "Dependency Security" — this cache
@@ -168,9 +167,6 @@ rustls = { version = "=0.23.46", default-features = false, features = [
 # See AGENTS.md "Dependency Security".
 rustls-platform-verifier = "=0.7.1"
 
-# Platform-specific dependencies
-# macOS
-security-framework = "3.7.0"
 # Exact-pinned: zeroizing wrapper for sink credentials resolved from environment
 # variables. See AGENTS.md "Dependency Security".
 secrecy = "=0.10.3"
@@ -206,7 +202,7 @@ tokio = { version = "=1.54.1", features = [
 # See AGENTS.md "Dependency Security".
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 tokio-test = "0.4.5"
-toml = "1.1.4+spec-1.1.0"
+toml = "1.1.4"
 
 # Logging and observability
 tracing = "0.1.44"

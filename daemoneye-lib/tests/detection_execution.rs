@@ -306,7 +306,10 @@ async fn session_exhausted_pool_is_a_resource_error_and_never_a_spill() {
     assert!(error.to_string().contains("DiskManager is disabled"));
     assert!(!runtime.disk_manager.tmp_files_enabled());
     assert_eq!(runtime.disk_manager.used_disk_space(), 0);
-    assert!(runtime.disk_manager.temp_dir_paths().is_empty());
+    assert_eq!(
+        runtime.disk_manager.temp_dir_paths(),
+        Vec::<std::path::PathBuf>::new()
+    );
     assert_eq!(
         runtime.memory_pool.reserved(),
         0,

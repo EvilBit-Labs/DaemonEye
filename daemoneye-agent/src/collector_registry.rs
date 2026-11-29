@@ -615,7 +615,10 @@ mod tests {
             .register(sample_request())
             .await
             .expect("registration succeeds");
-        assert!(registry.rejection_records().is_empty());
+        assert_eq!(
+            registry.rejection_records(),
+            Vec::<daemoneye_lib::rejection_log::RejectionRecord>::new()
+        );
     }
 
     #[tokio::test]

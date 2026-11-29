@@ -1723,7 +1723,7 @@ impl CollectorRuntime {
     ///
     /// This method creates and configures a `LocalEventBus` instance
     /// for in-process event distribution using plain `tokio` channels.
-    #[allow(clippy::unused_async)]
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)] // Runs on first poll: a dropped or runtime-less future must have no effect.
     pub async fn initialize_local_eventbus(&mut self) -> Result<()> {
         info!("Initializing LocalEventBus for collector runtime");
 
@@ -2056,7 +2056,7 @@ mod tests {
         )
         .await;
         assert!(result.is_ok());
-        assert!(batch.is_empty()); // Batch should be cleared after processing
+        assert_eq!(batch, Vec::<crate::event::CollectionEvent>::new()); // Batch should be cleared after processing
     }
 
     #[tokio::test]

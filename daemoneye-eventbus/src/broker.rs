@@ -66,9 +66,8 @@ pub struct DaemoneyeBroker {
 
 impl DaemoneyeBroker {
     /// Create a new embedded broker
-    #[allow(clippy::unused_async)]
-    pub async fn new(socket_path: &str) -> Result<Self> {
-        Self::new_with_config(socket_path, false, 1000)
+    pub fn new(socket_path: &str) -> impl Future<Output = Result<Self>> {
+        std::future::ready(Self::new_with_config(socket_path, false, 1000))
     }
 
     /// Create a new embedded broker with configuration

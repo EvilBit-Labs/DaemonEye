@@ -883,7 +883,10 @@ mod tests {
         ];
 
         let events = tracker.update_and_detect_changes(processes).unwrap();
-        assert!(events.is_empty());
+        assert_eq!(
+            events,
+            Vec::<crate::lifecycle::ProcessLifecycleEvent>::new()
+        );
         assert_eq!(tracker.tracked_process_count(), 2);
         assert_eq!(tracker.stats().total_updates, 1);
     }
@@ -896,7 +899,10 @@ mod tests {
         // First update
         let processes1 = vec![create_test_process_event(1, "process1")];
         let events1 = tracker.update_and_detect_changes(processes1).unwrap();
-        assert!(events1.is_empty());
+        assert_eq!(
+            events1,
+            Vec::<crate::lifecycle::ProcessLifecycleEvent>::new()
+        );
 
         // Second update with new process
         let processes2 = vec![
@@ -932,7 +938,10 @@ mod tests {
             create_test_process_event(2, "process2"),
         ];
         let events1 = tracker.update_and_detect_changes(processes1).unwrap();
-        assert!(events1.is_empty());
+        assert_eq!(
+            events1,
+            Vec::<crate::lifecycle::ProcessLifecycleEvent>::new()
+        );
 
         // Second update with one process removed
         let processes2 = vec![create_test_process_event(1, "process1")];
@@ -970,7 +979,10 @@ mod tests {
         // First update
         let processes1 = vec![create_test_process_event(1, "process1")];
         let events1 = tracker.update_and_detect_changes(processes1).unwrap();
-        assert!(events1.is_empty());
+        assert_eq!(
+            events1,
+            Vec::<crate::lifecycle::ProcessLifecycleEvent>::new()
+        );
 
         // Second update with modified command line
         let mut modified_process = create_test_process_event(1, "process1");
@@ -1011,7 +1023,10 @@ mod tests {
         // First update
         let processes1 = vec![create_test_process_event(1, "process1")];
         let events1 = tracker.update_and_detect_changes(processes1).unwrap();
-        assert!(events1.is_empty());
+        assert_eq!(
+            events1,
+            Vec::<crate::lifecycle::ProcessLifecycleEvent>::new()
+        );
 
         // Second update with same PID but different process
         let processes2 = vec![create_test_process_event(1, "different_process")];

@@ -358,7 +358,10 @@ fn bearer_without_a_variable_name_is_refused() {
 #[test]
 fn disabled_sinks_are_never_resolved() {
     let config = bearer_config(false);
-    assert!(config.alerting.enabled_specs().unwrap().is_empty());
+    assert_eq!(
+        config.alerting.enabled_specs().unwrap(),
+        Vec::<daemoneye_lib::alerting::SinkSpec>::new()
+    );
 }
 
 #[test]

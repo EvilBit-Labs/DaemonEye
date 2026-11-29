@@ -151,11 +151,15 @@ impl CorrelationTracker {
     }
 
     /// Get the current state of a workflow by correlation ID
-    #[allow(clippy::unused_async)]
-    pub async fn get_workflow_state(&self, correlation_id: &str) -> Option<WorkflowState> {
-        self.active_workflows
-            .get(correlation_id)
-            .map(|entry| entry.value().clone())
+    pub fn get_workflow_state(
+        &self,
+        correlation_id: &str,
+    ) -> impl Future<Output = Option<WorkflowState>> {
+        std::future::ready(
+            self.active_workflows
+                .get(correlation_id)
+                .map(|entry| entry.value().clone()),
+        )
     }
 
     /// Track an event in the correlation workflow
