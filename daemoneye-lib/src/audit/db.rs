@@ -25,9 +25,9 @@ pub enum LedgerReadError {
     /// This platform cannot share a ledger between processes.
     #[error("audit ledger sharing is unsupported on this platform")]
     UnsupportedPlatform,
-    /// Any other storage failure, with redb's text.
+    /// Any other storage failure; the redb error stays available as the source.
     #[error("audit ledger storage error: {0}")]
-    Storage(String),
+    Storage(#[source] Box<DatabaseError>),
 }
 
 impl From<DatabaseError> for LedgerReadError {
@@ -51,7 +51,7 @@ impl From<DatabaseError> for LedgerReadError {
                 return Self::PermissionDenied;
             }
         }
-        Self::Storage(err.to_string())
+        Self::Storage(Box::new(err))
     }
 }
 

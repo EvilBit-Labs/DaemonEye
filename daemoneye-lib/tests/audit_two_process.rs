@@ -69,6 +69,16 @@ fn child_writer() {
         for key in 1..=FREE_MAX_COMMITS {
             commit(key);
         }
+        // Hold the ledger open until the parent kills this process; the marker is never written.
+        let never = coord.join("never");
+        let start = Instant::now();
+        while !never.exists() {
+            assert!(
+                start.elapsed() < WAIT_LIMIT,
+                "free-running child was not killed in time"
+            );
+            std::thread::sleep(POLL);
+        }
         return;
     }
     assert_eq!(mode, MODE_STEP, "unknown child mode");
@@ -125,7 +135,6 @@ impl Writer {
         );
     }
 
-    #[cfg(unix)]
     /// Ask the child to exit cleanly and wait for it.
     fn quit_clean(mut self) {
         touch(&self.coord.join("quit"));
@@ -174,7 +183,8 @@ fn reader_sees_commit_made_after_it_opened() {
 #[test]
 fn default_mode_reader_is_locked_out_by_live_writer() {
     let dir = TempDir::new().unwrap();
-    let (_writer, path) = Writer::spawn(&dir, MODE_STEP);
+    let (writer, path) = Writer::spawn(&dir, MODE_STEP);
+    let reader = open(&path).unwrap();
     let err = ReadOnlyDatabase::open(&path)
         .err()
         .expect("default-mode open must fail");
@@ -186,6 +196,14 @@ fn default_mode_reader_is_locked_out_by_live_writer() {
         LedgerReadError::from(err),
         LedgerReadError::Locked
     ));
+
+    // The refused open must not disturb the live handles or leave the file needing repair.
+    writer.commit(1);
+    assert_eq!(row(&reader, 1), Some(10));
+    writer.quit_clean();
+    drop(reader);
+    let fresh = open(&path).unwrap();
+    assert_eq!(row(&fresh, 1), Some(10));
 }
 
 #[test]
