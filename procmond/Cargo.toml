@@ -43,6 +43,7 @@ daemoneye-lib = { workspace = true }
 
 futures = { workspace = true }
 postcard = { workspace = true }
+redb = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

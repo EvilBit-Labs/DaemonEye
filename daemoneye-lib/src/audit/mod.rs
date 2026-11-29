@@ -5,6 +5,9 @@ mod db;
 pub mod entry;
 pub mod event_hash;
 pub mod merkle;
+pub mod reader;
 pub mod signing;
+pub mod tables;
+pub mod verify;
 
 pub use db::{LedgerReadError, open_ledger_read_only};

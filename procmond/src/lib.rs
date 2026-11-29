@@ -1,6 +1,8 @@
 //! Library module for procmond to enable unit testing
 #![allow(clippy::doc_markdown)] // Many docs reference code identifiers without backticks
 
+/// Append-only audit ledger writer; the only code that opens the ledger for writing.
+pub mod audit_writer;
 pub mod event_bus_connector;
 pub mod event_source;
 pub(crate) mod hash_pass;
