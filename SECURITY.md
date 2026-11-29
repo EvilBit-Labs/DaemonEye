@@ -94,7 +94,7 @@ If we decline, we will explain why and point you to a more appropriate reporting
 ### For Developers
 
 - Security-relevant changes get reviewed before merge.
-- CI runs `cargo audit` and `cargo deny check` on every commit. A new vulnerability advisory fails the build, and so does an unmaintained or unsound advisory against a direct workspace dependency; the same two kinds against a transitive dependency produce warnings. The only allow-listed advisories are those under "Accepted Risks" below.
+- CI runs `cargo deny check` after every CI run. It runs `cargo audit` when a push changes `Cargo.toml`, `Cargo.lock`, `audit.toml` or `.github/workflows/audit.yml`, and on a daily schedule. A new vulnerability advisory fails the build, and so does an unmaintained or unsound advisory against a direct workspace dependency; the same two kinds against a transitive dependency produce warnings. The only allow-listed advisories are those under "Accepted Risks" below.
 - Security-critical components (input parsers, IPC framing, SQL validation) are covered by unit tests; fuzzing of these components is planned.
 
 ## Security Advisories
