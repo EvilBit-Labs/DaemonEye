@@ -357,7 +357,7 @@ impl DetectionEngine {
 
     /// The rejections this engine has recorded, oldest first.
     ///
-    /// The chain is in-memory and agent-side: the `audit_ledger` table is procmond's to write.
+    /// The chain is in-memory and agent-side: the audit ledger is procmond's to write.
     pub const fn rejection_log(&self) -> &RejectionLog {
         &self.rejections
     }

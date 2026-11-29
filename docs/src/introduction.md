@@ -11,7 +11,7 @@ DaemonEye is an agent-centric system monitoring tool designed for cybersecurity 
 - **Real-time Process Monitoring**: Continuous monitoring of system processes with minimal performance impact
 - **SQL-Based Detection**: Detection rules expressed in a SQL-like DSL with AST validation
 - **Cross-Platform Support**: Linux and Windows primary; macOS and FreeBSD secondary
-- **Audit-Grade Integrity**: BLAKE3 hash-chained audit ledger with Merkle-proof support (Ed25519 event signing is planned, not yet implemented)
+- **Audit-Grade Integrity**: BLAKE3 hash-chained audit ledger with a Merkle tree, Ed25519-signed checkpoints and offline inclusion proofs (local evidence of alteration)
 - **Air-Gap Friendly**: Fully functional offline; no automatic egress
 - **Security-Focused**: Built with security best practices and minimal attack surface
 

@@ -150,6 +150,22 @@ impl IntegrityChecker {
 }
 ```
 
+### Audit Ledger
+
+procmond writes a hash-chained Merkle ledger to its own file (`audit.ledger_path`, default `/var/lib/daemoneye/audit.redb`, mode `0640`). Each collection cycle's recorded events and each procmond action (start, privileges detected, config update received, executable-hash drift, clean stop, signing key created or failed) is one entry. Every 64 entries, and at clean stop, a checkpoint records the tree root and is Ed25519-signed (`audit.signing_enabled`, default `true`). The key is `<ledger file name>.key` beside the ledger, mode `0400`, created only for an empty ledger and never regenerated. Design record: [ADR-0016](../adr/0016-the-ledger-commits-what-procmond-records.md).
+
+**What a verified ledger means.** Verification reports the first sequence and the check that fails (entry hash, chain link, sequence gap, Merkle root, checkpoint root, checkpoint signature or checkpoint key), and lists every signing key id with any key change or signed-to-unsigned transition. A clean result means internally consistent, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently. Detecting that needs a checkpoint or key id you kept elsewhere: export a checkpoint with `export_checkpoint`, store it off the host, and pass the checkpoint or the key id to verification as trusted. A trusted key id also rejects unsigned checkpoints. An inclusion proof binds a leaf to a root; a changed stated total is not always detected. Commercial tiers extend this foundation, are sold separately and are not in this repo.
+
+**Scope.** Only broker-connected (actor) mode keeps a ledger; standalone mode has no WAL to commit from and records nothing. The ledger needs byte-range file locks, so it is unsupported on platforms without them (for example FreeBSD): procmond refuses to write it and reports degraded.
+
+**A ledger that refuses or fails.** A ledger that cannot be opened, fails its start-up consistency check or fails to commit never stops collection. procmond's health check and heartbeat report degraded, and the health check names the ledger. A failed or missing signing key yields unsigned checkpoints and a key-failure entry. To recover:
+
+1. Stop procmond.
+2. Move the ledger file and its `.key` file aside to a safe location. Never delete them: they are the evidence.
+3. Start procmond. It creates a fresh ledger and a new key.
+
+Keep the moved files; verification of the old ledger still works against them, and the new ledger starts a new key history.
+
 ### SQL Injection Prevention
 
 Multiple layers of SQL injection prevention:
@@ -404,7 +420,7 @@ DaemonEye helps meet various security standards:
 1. **Audit Logging**:
 
    - Comprehensive event logging
-   - BLAKE3 hash-chained audit ledger [Implemented]; Merkle tree inclusion proofs \[In Progress — `generate_inclusion_proof()` is stubbed\]
+   - BLAKE3 hash-chained, Merkle-tree audit ledger with signed checkpoints and inclusion proofs [Implemented]
    - Long-term retention
 
 2. **Access Controls**:

@@ -10,7 +10,7 @@ Two measured findings bind T6. Detection windows must be read **bucket-at-a-time
 
 **2. Storage — redb event store per §11.7 (R20).** Replace the `Vec<u8>` placeholders in file:daemoneye-lib/src/storage.rs with typed tables: time-partitioned `processes.events` keyed `(ts_ms, seq)` plus multimap secondary indexes. Values use custom `redb::Value` impls with a postcard codec; keys are fixed-width big-endian. *Trade-off:* custom codecs cost upfront work but give compact, range-scannable keys and pushdown-friendly indexes. Schema evolution uses a **version tag with export-then-rebuild on mismatch** (no in-place migration): on mismatch the engine exports the existing partitions to a signed, versioned bundle, drops them, and rebuilds by replaying available procmond WAL. WAL retention must cover at least the configured event-store retention window so the gap is bounded, and the rebuild records the resulting gap window rather than leaving it silent.
 
-**3. Audit ledger — procmond-owned, persisted, tamper-evident (R7).** Move ledger persistence into procmond (write-only handle, `0640`, `daemoneye` group), keep BLAKE3/Merkle primitives in file:daemoneye-lib/src/crypto.rs. Add real `rs-merkle` inclusion proofs (replacing the `vec![]` stub), MMR-frontier checkpoints, and optional Ed25519-signed checkpoints. *Constraint:* append-only, single linear history, `O(log n)` steady-state memory.
+**3. Audit ledger — procmond-owned, persisted, tamper-evident (R7).** Ledger persistence lives in procmond (write-only handle, `0640`, `daemoneye` group). The tree, entries, checkpoints and verification live in `daemoneye-lib/src/audit/` (RFC 6962 tree over BLAKE3, persisted frontier, Ed25519-signed checkpoints); see ADR-0016. The ledger commits what procmond records: one batch entry per collection cycle and procmond's security-relevant actions. *Constraint:* append-only, single linear history, `O(log n)` steady-state memory.
 
 **4. Privilege & service — agent-as-supervisor with early drop (R6).** The agent is the installed OS service. **Validated model:** privileged agent bootstrap is an explicit, narrow exception to the steady-state security model. The agent may start elevated only to install/configure service resources and spawn procmond with the required elevation, then it **must drop privileges before broker steady-state and before collection begins**. After that point, the agent runs unprivileged and manages collector lifecycle exclusively via eventbus RPC. procmond drops to its minimal retained capability set after init (real `PrivilegeManager`, replacing the `detect_privileges` stub in procmond's `security.rs`). This refinement should be reflected back into requirements/steering during cross-artifact validation.
 
@@ -45,13 +45,13 @@ Two measured findings bind T6. Detection windows must be read **bucket-at-a-time
 
 **Audit ledger DB (procmond write-only; others read-only).**
 
-| Table               | Key              | Value                                                 |
-| ------------------- | ---------------- | ----------------------------------------------------- |
-| `AUDIT_LEDGER`      | `seq: u64`       | `AuditEntry` (BLAKE3 leaf, tree_size, root)           |
-| `AUDIT_CHECKPOINTS` | `tree_size: u64` | `Checkpoint { root_hash, created_at_ms, signature? }` |
-| `AUDIT_FRONTIER`    | `()`             | MMR peak hashes (recovery, `O(log n)`)                |
+| Table               | Key              | Value                                                                   |
+| ------------------- | ---------------- | ----------------------------------------------------------------------- |
+| `AUDIT_LEDGER`      | `seq: u64`       | Entry (kind, payload hash, previous hash, entry hash)                   |
+| `AUDIT_CHECKPOINTS` | `tree_size: u64` | Checkpoint (root, time, signing state, public key, signature, frontier) |
+| `AUDIT_FRONTIER`    | `()`             | Merkle frontier (recovery, `O(log n)`)                                  |
 
-Inclusion proof = `(root, index, total, leaf_hash, siblings[])`, verifiable offline. Ed25519 keypair generated first-run, stored `0400` under procmond UID; `secrecy`/`zeroize` in memory. The agent opens the audit ledger read-only and serves CLI audit verify/proof/checkpoint commands over the existing CLI↔agent IPC boundary; CLI does not open the ledger directly.
+Inclusion proof = `(root, index, total, leaf_hash, siblings[])`, verifiable offline. Ed25519 key generated only for an empty ledger and stored `0400` beside the ledger as `<ledger file name>.key`; `secrecy`/`zeroize` in memory. Readers open the ledger read-only through `daemoneye-lib`; the agent serves CLI audit verify/prove/export-checkpoint requests over the CLI↔agent IPC boundary (T10), and the CLI does not open the ledger directly. Verification is local evidence only: someone with root who holds the signing key can rebuild the whole ledger, which only a checkpoint or key id kept elsewhere exposes. Commercial tiers extend this foundation, are sold separately and are not in this repo. Only broker-connected (actor) mode keeps a ledger.
 
 ## Component Architecture
 
@@ -74,7 +74,7 @@ graph TD
 
 - **StorageEngine** (`daemoneye-lib`): owns event-store schema, codecs, time-bucket lifecycle, retention/cleanup, rebuild-from-WAL on schema mismatch, and the read-only `TableProvider`s consumed by detection. Single-writer ingest API used only by the agent. Replaces the stubbed `DatabaseManager`.
 - **DetectionEngine** (`daemoneye-agent` + `daemoneye-lib/detection`): `DetectionPlanner` (Phase 1, grown from `SqlToIpcTranslator`), `SchemaCatalog` (static authenticated registration, R19), `RegexCache` (full-string-keyed LRU, R17), `DataFusionExecutor` (Phase 2, allowlisted `SessionContext`, memory/cardinality caps). Emits `DetectionTask`s through `broker_manager`/eventbus; reads event store read-only. Replaces the placeholder in file:daemoneye-lib/src/detection/mod.rs.
-- **AuditLedger writer** (`procmond`): consumes BLAKE3/Merkle primitives from file:daemoneye-lib/src/crypto.rs; persists ledger + checkpoints. The ledger file remains procmond-owned for writes; the agent opens it read-only and serves CLI audit requests over IPC.
+- **AuditLedger writer** (`procmond`): consumes the `daemoneye-lib/src/audit/` primitives; persists ledger + checkpoints. The ledger file remains procmond-owned for writes; readers open it read-only, and the agent will serve CLI audit requests over IPC (T10).
 - **PrivilegeManager** (`procmond`): platform privilege request + immediate post-init drop with audit logging (`caps`/Linux, `SeDebugPrivilege`/Windows, macOS entitlements).
 - **ServiceManager** (`daemoneye-agent` crate): `ServiceManager` trait + `UnixServiceManager`/`WindowsServiceManager`; install/uninstall/start/stop/status, systemd/launchd/SCM unit generation; privileged bootstrap limited to service setup and procmond spawn, then mandatory agent self-drop before broker steady-state/collection; collector supervision/restart via eventbus RPC.
 - **CompletenessTracker** (cross-cutting, `daemoneye-lib`): threads `Completeness` from executor/collector signals into alerts and query envelopes.

@@ -25,6 +25,7 @@
 - Unified configuration + service management across procmond / daemoneye-agent / daemoneye-cli (T9, T10).
 - E2E suites under each crate's `tests/` plus workspace-level scenarios.
 - This ticket integrates existing pieces; avoid introducing new feature logic.
+- Ledger link (from T8): stored process rows keep every field of the hashed event projection, including the WAL sequence, and the store calls the batch check against the batch entry that committed them. The projection includes the executable hash, its algorithm and the collection time, which the wire event to the agent does not carry today: this ticket must either extend the wire event or the agent cannot recompute batch roots.
 
 ## Testing & quality gates
 

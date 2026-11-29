@@ -27,7 +27,7 @@ DaemonEye is split into three binaries with strict privilege separation, plus th
 - **Least privilege**: Components run with the minimum permissions they need. procmond is the only component that ever runs elevated, and it drops privileges after collection setup.
 - **Privilege separation**: procmond writes only to the audit ledger; daemoneye-agent reads the audit ledger and reads/writes the event store; daemoneye-cli is read-only.
 - **Validated IPC**: Inter-process messages use protobuf with CRC32 framing checks. There are no inbound network listeners; alert delivery is outbound-only.
-- **Audit trail**: Events are recorded in a BLAKE3 hash-chained ledger. A Certificate Transparency-style Merkle tree with inclusion proofs is in progress.
+- **Audit trail**: Events are recorded in a BLAKE3 hash-chained ledger. Entries are committed to an RFC 6962 Merkle tree with Ed25519-signed checkpoints and offline inclusion proofs. This is local evidence of alteration; Commercial tiers extend this foundation, are sold separately and are not in this repo.
 
 ## Security Features
 
@@ -38,11 +38,10 @@ DaemonEye is split into three binaries with strict privilege separation, plus th
 - **SQL injection prevention**: AST validation via sqlparser at rule load time [Implemented]. Execution-time enforcement of the SELECT-only/whitelist policy is [Planned]; the current engine uses category-based pattern matching.
 - **Credential handling**: Secrets come from environment variables or the OS keychain. Nothing is hardcoded.
 - **Attack surface**: No inbound network listeners. Alert delivery is outbound-only.
-- **Audit trail**: BLAKE3 hash-chained audit ledger [Implemented]. Certificate Transparency-style Merkle tree inclusion proofs are [In Progress]; the generator currently returns an empty vec in `crypto.rs`.
+- **Audit trail**: BLAKE3 hash-chained, Merkle-tree audit ledger with signed checkpoints and inclusion proofs [Implemented]. Someone with root who holds the signing key can rewrite the whole ledger consistently; detecting that needs a checkpoint or key id kept elsewhere.
 
 ### Planned Hardening (Community Tier)
 
-- **Cryptographic integrity**: Merkle tree with inclusion proofs and periodic checkpoints. [In Progress]; chain hashing is implemented, inclusion proof generation is stubbed.
 - **Code signing**: SLSA Level 3 provenance and Cosign signatures on releases. [Planned]
 - **Sandboxed execution**: read-only database connections for the detection engine. [Planned]
 - **Query whitelist**: SELECT-only with an approved-function list. [Implemented at rule load time; not yet enforced at execution time]
