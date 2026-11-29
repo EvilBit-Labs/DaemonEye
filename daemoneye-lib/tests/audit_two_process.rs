@@ -125,6 +125,7 @@ impl Writer {
         );
     }
 
+    #[cfg(unix)]
     /// Ask the child to exit cleanly and wait for it.
     fn quit_clean(mut self) {
         touch(&self.coord.join("quit"));
