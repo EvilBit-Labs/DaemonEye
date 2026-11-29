@@ -14,6 +14,7 @@
 //! - Cross-platform IPC communication
 
 // Core modules (always available)
+pub mod audit;
 pub mod config;
 pub mod crypto;
 /// Fixed, non-configurable bounds for the detection rule-load pipeline.
