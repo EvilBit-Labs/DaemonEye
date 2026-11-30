@@ -699,7 +699,7 @@ This section explains how DaemonEye addresses specific concerns and requirements
 
 **Audit-Grade Evidence Collection**:
 
-DaemonEye's Merkle tree audit ledger provides cryptographically verifiable evidence that ISSOs can use for compliance reporting and forensic investigations. The system generates offline-verifiable inclusion proofs for ledger entries (one per collection cycle and per procmond action), enabling ISSOs to detect alteration of the recorded history, given a checkpoint retained off the host. Verification reports internal consistency, not proof of integrity: someone with root who holds the signing key can rebuild the ledger under the same key id, so keep an exported checkpoint off the host. A trusted key id detects only a different key or signing turned off.
+DaemonEye's Merkle tree audit ledger provides cryptographically verifiable evidence that ISSOs can use for compliance reporting and forensic investigations. The system generates offline-verifiable inclusion proofs for ledger entries (one per collection cycle and per procmond action); a proof shows that one entry belongs under a given root and nothing more. Detecting alteration of the recorded history is a separate step: verifying the ledger against a checkpoint retained off the host, which covers the history up to that checkpoint. Verification reports internal consistency, not proof of integrity: someone with root who holds the signing key can rebuild the ledger under the same key id, so keep an exported checkpoint off the host. A trusted key id detects only a different key or signing turned off.
 
 **Minimal Attack Surface for High-Risk Environments**:
 

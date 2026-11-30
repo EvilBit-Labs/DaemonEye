@@ -678,9 +678,12 @@ impl WriteAheadLog {
     async fn rotate_file_internal(&self, state: &mut WalFileState) -> WalResult<()> {
         debug!("Rotating WAL file");
 
-        // Increment file sequence and open new file BEFORE closing old one
-        let previous_sequence = self.current_file_sequence.fetch_add(1, Ordering::SeqCst);
-        let next_file_sequence = previous_sequence.saturating_add(1);
+        // The counter names the active file, so it moves only once the new file is open: a
+        // failed rotation must leave it on the file still being written.
+        let next_file_sequence = self
+            .current_file_sequence
+            .load(Ordering::SeqCst)
+            .saturating_add(1);
 
         #[allow(clippy::as_conversions)] // Safe: file sequence is always within u32 range
         let file_sequence_u32 = next_file_sequence as u32;
@@ -695,6 +698,8 @@ impl WriteAheadLog {
         Self::restrict_permissions(&file_path).await?;
 
         // Atomically replace the file handle - old file is closed when dropped
+        self.current_file_sequence
+            .store(next_file_sequence, Ordering::SeqCst);
         state.file = new_file;
         state.size = 0;
         state.min_sequence = 0;
@@ -1156,6 +1161,10 @@ mod tests {
         let sequence = result.expect("a persisted entry must not report a failed write");
         let replayed = wal.replay_entries().await.expect("Failed to replay");
         assert!(replayed.iter().any(|entry| entry.sequence == sequence));
+        // The file still being written is the one cleanup must keep.
+        wal.mark_published(sequence).await.expect("Failed to mark");
+        let kept = wal.replay_entries().await.expect("Failed to replay");
+        assert!(kept.iter().any(|entry| entry.sequence == sequence));
     }
 
     #[tokio::test]

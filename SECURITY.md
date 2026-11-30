@@ -38,7 +38,7 @@ DaemonEye is split into three binaries with strict privilege separation, plus th
 - **SQL injection prevention**: AST validation via sqlparser at rule load time [Implemented]. Execution-time enforcement of the SELECT-only/whitelist policy is [Planned]; the current engine uses category-based pattern matching.
 - **Credential handling**: Secrets come from environment variables or the OS keychain. Nothing is hardcoded.
 - **Attack surface**: No inbound network listeners. Alert delivery is outbound-only.
-- **Audit trail**: BLAKE3 hash-chained, Merkle-tree audit ledger with signed checkpoints and inclusion proofs [Implemented]. Someone with root who holds the signing key can rewrite the whole ledger consistently, keeping the same key id. Only a checkpoint kept off the host detects that, and only for the history it covers; a trusted key id detects only a different key or signing turned off. Entries after the last checkpoint are not signed.
+- **Audit trail**: BLAKE3 hash-chained, Merkle-tree audit ledger with signed checkpoints and inclusion proofs [Implemented, broker-connected mode only; standalone mode keeps no ledger]. Someone with root who holds the signing key can rewrite the whole ledger consistently, keeping the same key id. Only a checkpoint kept off the host detects that, and only for the history it covers; a trusted key id detects only a different key or signing turned off. Entries after the last checkpoint are not signed.
 
 ### Planned Hardening (Community Tier)
 
