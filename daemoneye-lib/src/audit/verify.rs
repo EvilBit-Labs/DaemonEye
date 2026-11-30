@@ -21,7 +21,8 @@ pub const MAX_TIMESTAMP_NOTES: usize = 1024;
 pub const CAVEAT: &str = "The ledger agrees with itself. Anyone able to write both the ledger \
 file and the signing key file could have rebuilt every entry, root, checkpoint and signature, so \
 a signed result does not show who signed. Compare against a checkpoint or key id you obtained \
-elsewhere to detect that.";
+elsewhere to detect that. A key id alone does not detect a ledger cut back to an earlier \
+checkpoint; only a checkpoint you kept does.";
 
 /// The seven internal checks, in the order they are applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,6 +137,9 @@ pub enum TrustedDisagreement {
     },
     /// The root recomputed at the trusted checkpoint's size is not the trusted root.
     RootMismatch { tree_size: u64 },
+    /// A key id was trusted but the ledger holds no checkpoint, so nothing in it is signed by
+    /// that key: emptied, rebuilt short, or never checkpointed.
+    NoCheckpointForTrustedKey { ledger_entries: u64 },
 }
 
 /// The outcome of [`verify`].
@@ -420,7 +424,12 @@ impl<'a> Walk<'a> {
     fn finish(mut self) -> Verification {
         self.report.entry_count = self.frontier.leaf_count();
         self.report.final_root = self.frontier.root();
-        match self.trusted {
+        let unsigned_by_trusted_key = (self.options.trusted_key_id.is_some()
+            && self.report.checkpoints.is_empty())
+        .then_some(TrustedDisagreement::NoCheckpointForTrustedKey {
+            ledger_entries: self.report.entry_count,
+        });
+        match self.trusted.or(unsigned_by_trusted_key) {
             None => Verification::Consistent(self.report),
             Some(disagreement) => Verification::TrustedDisagreement {
                 report: self.report,

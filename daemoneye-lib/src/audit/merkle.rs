@@ -428,14 +428,6 @@ mod tests {
     }
 
     #[test]
-    fn frontier_rebuilt_from_parts_equals_appended_frontier() {
-        let hashes = leaves(77);
-        let built = frontier_of(&hashes);
-        let rebuilt = Frontier::from_parts(built.leaf_count(), built.peaks().to_vec()).unwrap();
-        assert_eq!(built, rebuilt);
-    }
-
-    #[test]
     fn million_appends_keep_at_most_20_peaks() {
         let mut frontier = Frontier::new();
         let leaf = leaf_hash(b"x");

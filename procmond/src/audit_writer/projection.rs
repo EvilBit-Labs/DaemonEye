@@ -5,6 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use collector_core::event::ProcessEvent;
 use daemoneye_lib::audit::event_hash::{EventProjection, EventType};
 
+use crate::event_bus_connector::ProcessEventType;
+
 fn unix_ns(time: SystemTime) -> i64 {
     match time.duration_since(UNIX_EPOCH) {
         Ok(after) => i64::try_from(after.as_nanos()).unwrap_or(i64::MAX),
@@ -17,12 +19,9 @@ fn unix_ns(time: SystemTime) -> i64 {
 /// The WAL's event type string; `None` for one procmond never writes.
 #[must_use]
 pub fn event_type(wal_type: &str) -> Option<EventType> {
-    match wal_type {
-        "start" => Some(EventType::Start),
-        "stop" => Some(EventType::Stop),
-        "modify" => Some(EventType::Modify),
-        _ => None,
-    }
+    ProcessEventType::from_type_string(wal_type)
+        .ok()
+        .map(ProcessEventType::audit_type)
 }
 
 /// Projects an already sanitised event. The command line is joined as it is on the wire, so a

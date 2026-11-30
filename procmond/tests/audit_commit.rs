@@ -301,7 +301,7 @@ async fn start_cycle_and_clean_stop_are_recorded_in_order() {
     let (handle, receiver) = ProcmondMonitorCollector::create_channel();
     let mut config = ProcmondMonitorConfig::default();
     config.base_config.collection_interval = Duration::from_secs(1);
-    let mut collector = ProcmondMonitorCollector::new(database, config, receiver).unwrap();
+    let mut collector = ProcmondMonitorCollector::new(database, config.clone(), receiver).unwrap();
     collector.set_audit(started(&path));
     collector.set_event_bus_connector(connector);
 
@@ -312,6 +312,7 @@ async fn start_cycle_and_clean_stop_are_recorded_in_order() {
     handle.begin_monitoring().unwrap();
     // The first cycle is the baseline; a process started after it is a start event later.
     wait_for_cycles(&handle, 1).await;
+    handle.update_config(config).await.unwrap();
     #[cfg(unix)]
     let mut child = std::process::Command::new("sleep")
         .arg("60")
@@ -338,6 +339,11 @@ async fn start_cycle_and_clean_stop_are_recorded_in_order() {
             Kind::Action(Action::CleanStop { .. }),
         ]
     ));
+    assert!(
+        kinds
+            .iter()
+            .any(|kind| matches!(kind, Kind::Action(Action::ConfigUpdateReceived { .. })))
+    );
     #[cfg(unix)]
     assert!(kinds.iter().any(|kind| matches!(kind, Kind::Batch { .. })));
 

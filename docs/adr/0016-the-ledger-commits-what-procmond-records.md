@@ -70,7 +70,8 @@ procmond writes a hash-chained RFC 6962 Merkle ledger in its own redb file. Each
 - The signing key is created only for an empty ledger and never regenerated. A missing or too-wide key file on a non-empty ledger yields unsigned checkpoints.
 - An inclusion proof binds a leaf to a root. A changed stated total is not always detected: index 0 of 3 and index 0 of 4 can both verify.
 - Only broker-connected (actor) mode keeps a ledger. Standalone mode has no WAL to commit from and records nothing.
-- Platforms without byte-range locks (for example FreeBSD) cannot run the writer under redb's single-writer mode: the writer refuses and health is degraded.
+- redb's single-writer mode needs byte-range locks. On platforms without them (for example FreeBSD) procmond still writes the ledger, in redb's default mode, but the read-only handle reports the platform as unsupported, so verification is not available there. That path has no CI coverage.
+- Deliveries can remove a rotated WAL file before its cycle's batch commits. A crash in that window, in a cycle that also rotated the WAL, leaves events the ledger never committed and no gap entry for them. Recovery covers only what the WAL still holds.
 
 ### Risks
 

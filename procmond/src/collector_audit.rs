@@ -7,6 +7,7 @@ use tracing::{error, warn};
 
 use crate::audit_writer::projection::{event_type, projection};
 use crate::audit_writer::{AuditWriter, WriterState};
+use crate::lifecycle::ProcessLifecycleEvent;
 use crate::wal::WalEntry;
 
 /// The events one collection cycle wrote to the WAL, in sequence order.
@@ -62,6 +63,34 @@ pub fn integrity_drift(previous: (Option<&str>, &str), current: (Option<&str>, &
         subject: content_id(previous.0, previous.1),
         observed: content_id(current.0, current.1),
     }
+}
+
+/// The drift action for a lifecycle event, if it is a change of a running process's executable
+/// hash with a hash known on both sides.
+#[must_use]
+pub fn drift_action(event: &ProcessLifecycleEvent) -> Option<Action> {
+    let ProcessLifecycleEvent::Modified {
+        ref previous,
+        ref current,
+        ref modified_fields,
+        ..
+    } = *event
+    else {
+        return None;
+    };
+    if !modified_fields.iter().any(|f| f == "executable_hash") {
+        return None;
+    }
+    Some(integrity_drift(
+        (
+            previous.hash_algorithm.as_deref(),
+            previous.executable_hash.as_deref()?,
+        ),
+        (
+            current.hash_algorithm.as_deref(),
+            current.executable_hash.as_deref()?,
+        ),
+    ))
 }
 
 /// The action recording that a configuration update arrived; it holds no configuration value.
@@ -199,7 +228,62 @@ impl CollectorAudit {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+    use std::time::SystemTime;
+
+    use collector_core::event::ProcessEvent;
+
     use super::*;
+
+    fn snapshot(hash: Option<&str>) -> Box<crate::lifecycle::ProcessSnapshot> {
+        Box::new(
+            ProcessEvent {
+                pid: 7,
+                ppid: None,
+                name: "tool".to_owned(),
+                executable_path: Some("/usr/bin/tool".to_owned()),
+                command_line: Vec::new(),
+                start_time: None,
+                cpu_usage: None,
+                memory_usage: None,
+                executable_hash: hash.map(str::to_owned),
+                hash_algorithm: hash.map(|_| "sha256".to_owned()),
+                user_id: None,
+                accessible: true,
+                file_exists: true,
+                timestamp: SystemTime::now(),
+                platform_metadata: None,
+            }
+            .into(),
+        )
+    }
+
+    fn modified(before: Option<&str>, after: Option<&str>, field: &str) -> ProcessLifecycleEvent {
+        ProcessLifecycleEvent::Modified {
+            previous: snapshot(before),
+            current: snapshot(after),
+            detected_at: SystemTime::now(),
+            modified_fields: vec![field.to_owned()],
+        }
+    }
+
+    #[test]
+    fn drift_is_recorded_only_for_a_changed_hash_known_on_both_sides() {
+        assert_eq!(
+            drift_action(&modified(Some("aa"), Some("bb"), "executable_hash")),
+            Some(integrity_drift(
+                (Some("sha256"), "aa"),
+                (Some("sha256"), "bb")
+            ))
+        );
+        assert_eq!(
+            drift_action(&modified(Some("aa"), Some("bb"), "name")),
+            None
+        );
+        assert_eq!(
+            drift_action(&modified(None, Some("bb"), "executable_hash")),
+            None
+        );
+    }
 
     #[tokio::test]
     async fn degraded_until_an_append_succeeds() {

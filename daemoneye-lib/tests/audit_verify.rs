@@ -377,6 +377,32 @@ fn ledger_unsigned_by_configuration_throughout_has_no_downgrade() {
 }
 
 #[test]
+fn trusted_key_with_no_checkpoint_in_the_ledger_is_a_disagreement() {
+    let ws = Workspace::new();
+    // Short of the first checkpoint: no row in the ledger is signed by anyone.
+    let short = ws.ledger("short.redb", Spec::signed(interval() - 1));
+    assert_eq!(consistent(&short).checkpoints.len(), 0);
+
+    let trusted = VerifyOptions::new().with_trusted_key_id(ws.key_id(0));
+    let Verification::TrustedDisagreement { disagreement, .. } = run(&short, &trusted) else {
+        panic!("a key-pinned run that met no checkpoint must not be consistent");
+    };
+    assert_eq!(
+        disagreement,
+        TrustedDisagreement::NoCheckpointForTrustedKey {
+            ledger_entries: interval() - 1
+        }
+    );
+
+    // With a checkpoint signed by that key, the same options are consistent.
+    let long_enough = ws.ledger("long.redb", Spec::signed(interval()));
+    assert!(matches!(
+        run(&long_enough, &trusted),
+        Verification::Consistent(_)
+    ));
+}
+
+#[test]
 fn truncated_ledger_is_consistent_alone_but_shorter_than_a_trusted_checkpoint() {
     let ws = Workspace::new();
     let original = ws.ledger("a.redb", Spec::signed(long()));

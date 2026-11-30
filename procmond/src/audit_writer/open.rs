@@ -188,7 +188,10 @@ pub(super) fn open_live(
             (Signing::Signer(signer), action)
         }
         KeyOutcome::UnsignedByConfig => (Signing::ByConfig, None),
-        KeyOutcome::KeyFailed(_failure) => (Signing::KeyFailed, Some(Action::SigningKeyFailed)),
+        KeyOutcome::KeyFailed(failure) => {
+            tracing::warn!(reason = ?failure, "Audit signing key unusable; checkpoints are unsigned");
+            (Signing::KeyFailed, Some(Action::SigningKeyFailed))
+        }
     };
     let live = Live {
         db,

@@ -1248,7 +1248,7 @@ Structure:
 
 Read side: `verify`, `prove` and `export_checkpoint` in `daemoneye-lib::audit::verify` over a read-only handle. Verification names the first failing sequence and check, lists every signing key id, and flags key changes and signed-to-unsigned transitions. Success means internally consistent only: someone with root who holds the signing key can rebuild the whole ledger. Detecting that needs a checkpoint or key id kept elsewhere (`export_checkpoint`, trusted key id). Anchoring checkpoints off the host belongs to commercial tiers, which extend this foundation, are sold separately and are not in this repo.
 
-Concurrency: redb single-writer mode (one writer process, read-only readers) on Linux, macOS and Windows. Platforms without byte-range locks (for example FreeBSD) refuse the writer and report degraded. Only broker-connected (actor) mode keeps a ledger.
+Concurrency: redb single-writer mode (one writer process, read-only readers) on Linux, macOS and Windows. On platforms without byte-range locks (for example FreeBSD) procmond writes in redb's default mode and the read-only handle reports the platform as unsupported. Only broker-connected (actor) mode keeps a ledger.
 
 ## Error Handling
 

@@ -5,7 +5,7 @@
 //! collector-core `EventSource` trait.
 
 use crate::{
-    collector_audit::{CollectorAudit, CycleBatch, config_update, integrity_drift},
+    collector_audit::{CollectorAudit, CycleBatch, config_update, drift_action},
     event_bus_connector::{EventBusConnector, ProcessEventType},
     hash_pass::populate_hashes,
     lifecycle::{LifecycleTrackingConfig, ProcessLifecycleEvent, ProcessLifecycleTracker},
@@ -1035,22 +1035,9 @@ impl ProcmondMonitorCollector {
                 ProcessLifecycleEvent::Stop { process, .. } => {
                     pid_to_event_type.insert(process.pid, ProcessEventType::Stop);
                 }
-                ProcessLifecycleEvent::Modified {
-                    previous,
-                    current,
-                    modified_fields,
-                    ..
-                } => {
+                ProcessLifecycleEvent::Modified { current, .. } => {
                     pid_to_event_type.insert(current.pid, ProcessEventType::Modify);
-                    if modified_fields.iter().any(|f| f == "executable_hash")
-                        && let Some(before) = previous.executable_hash.as_deref()
-                        && let Some(after) = current.executable_hash.as_deref()
-                    {
-                        drift_actions.push(integrity_drift(
-                            (previous.hash_algorithm.as_deref(), before),
-                            (current.hash_algorithm.as_deref(), after),
-                        ));
-                    }
+                    drift_actions.extend(drift_action(lifecycle_event));
                 }
                 ProcessLifecycleEvent::Suspicious { process, .. } => {
                     // Suspicious events are also published as modifications

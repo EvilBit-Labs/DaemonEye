@@ -20,7 +20,7 @@ use super::tables::{
     AUDIT_CHECKPOINTS, AUDIT_LEDGER, AUDIT_META, LEDGER_FORMAT_VERSION, META_FORMAT_VERSION,
 };
 
-/// Page cache for a reading handle; the ledger is read once, front to back.
+/// Page cache for a reading handle; redb's default is 1 GiB.
 const READER_CACHE_BYTES: usize = 4 * 1024 * 1024;
 /// Rows copied out of one read transaction when streaming entries.
 const PAGE_ROWS: usize = 256;
@@ -187,19 +187,6 @@ impl LedgerReader {
         Checkpoint::decode(row.value())
             .map(Some)
             .map_err(|source| ReaderError::CorruptCheckpoint { tree_size, source })
-    }
-
-    /// Every checkpoint tree size, in order. One per interval, so small.
-    pub fn checkpoint_sizes(&self) -> Result<Vec<u64>, ReaderError> {
-        let txn = self.begin()?;
-        let Some(table) = open_table(&txn, AUDIT_CHECKPOINTS)? else {
-            return Ok(Vec::new());
-        };
-        table
-            .iter()
-            .map_err(storage)?
-            .map(|row| row.map(|(key, _value)| key.value()).map_err(storage))
-            .collect()
     }
 
     /// The checkpoint with the largest tree size.
