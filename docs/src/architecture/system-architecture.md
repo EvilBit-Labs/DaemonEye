@@ -723,7 +723,7 @@ flowchart LR
 
 **Scope**: only broker-connected (actor) mode keeps a ledger; standalone mode has no WAL to commit from and records nothing. A ledger that refuses to open or fails to commit never stops collection: health reports degraded and names the ledger.
 
-**Limit**: The ledger is local evidence of alteration, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently, and detecting that needs a checkpoint or key id the operator kept elsewhere. Commercial tiers extend this foundation, are sold separately and are not in this repo.
+**Limit**: The ledger is local evidence of alteration, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently under the same key id. Only a checkpoint the operator kept off the host detects that, and only for the history it covers; a trusted key id detects only a ledger rebuilt under a different key or with signing off. Entries after the last checkpoint are not signed. Commercial tiers extend this foundation, are sold separately and are not in this repo.
 
 ## Security Architecture
 

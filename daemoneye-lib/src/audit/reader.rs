@@ -29,22 +29,28 @@ const PAGE_ROWS: usize = 256;
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum ReaderError {
+    /// The file could not be opened.
     #[error(transparent)]
     Open(#[from] LedgerReadError),
+    /// The file's format version is not the one this build reads.
     #[error(
         "ledger file format version {found} is not supported (this build reads {LEDGER_FORMAT_VERSION})"
     )]
     UnsupportedFormat { found: u64 },
+    /// The file has rows but no format version row.
     #[error("ledger holds rows but no format version")]
     MissingFormatVersion,
+    /// The storage engine failed a read.
     #[error("ledger storage read failed: {0}")]
     Storage(#[source] Box<dyn StdError + Send + Sync>),
+    /// An entry row's bytes do not decode.
     #[error("entry row {seq} cannot be decoded: {source}")]
     CorruptEntry {
         seq: u64,
         #[source]
         source: EntryError,
     },
+    /// A checkpoint row's bytes do not decode.
     #[error("checkpoint row {tree_size} cannot be decoded: {source}")]
     CorruptCheckpoint {
         tree_size: u64,

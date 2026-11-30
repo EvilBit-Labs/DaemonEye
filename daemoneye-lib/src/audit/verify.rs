@@ -19,10 +19,11 @@ pub const MAX_TIMESTAMP_NOTES: usize = 1024;
 
 /// What a consistent result does and does not show.
 pub const CAVEAT: &str = "The ledger agrees with itself. Anyone able to write both the ledger \
-file and the signing key file could have rebuilt every entry, root, checkpoint and signature, so \
-a signed result does not show who signed. Compare against a checkpoint or key id you obtained \
-elsewhere to detect that. A key id alone does not detect a ledger cut back to an earlier \
-checkpoint; only a checkpoint you kept does.";
+file and the signing key file could have rebuilt every entry, root, checkpoint and signature under \
+the same key id. A trusted key id detects a ledger rebuilt under a different key or with signing \
+off; it does not detect a same-key rewrite or a cut back to an earlier checkpoint. Only a \
+checkpoint kept off the host does, and only for the history it covers. Entries after the last \
+checkpoint are not signed.";
 
 /// The seven internal checks, in the order they are applied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,12 +32,19 @@ checkpoint; only a checkpoint you kept does.";
     reason = "closed set: every match must decide each case"
 )]
 pub enum Check {
+    /// Sequences are not consecutive from 0, or a row's key differs from its sequence.
     SequenceGap,
+    /// An entry cannot be decoded or its hash does not match its content.
     EntryHash,
+    /// An entry's `prev_hash` is not the previous entry's hash.
     ChainLink,
+    /// An entry's recorded tree size or root differs from the recomputed one.
     MerkleRoot,
+    /// A checkpoint is missing, undecodable, or disagrees with the recomputed tree.
     CheckpointRoot,
+    /// A checkpoint's signature does not verify.
     CheckpointSignature,
+    /// A checkpoint is not signed by the trusted key id.
     CheckpointKey,
 }
 
@@ -66,7 +74,9 @@ impl fmt::Display for Check {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Failure {
+    /// Entry sequence, or checkpoint tree size.
     pub at: u64,
+    /// The check that failed.
     pub check: Check,
 }
 
@@ -77,8 +87,11 @@ pub struct Failure {
     reason = "closed set: every match must decide each case"
 )]
 pub enum CheckpointSigning {
+    /// Carries a valid signature from this key.
     Signed { key_id: KeyId },
+    /// Signing was off; the checkpoint carries no signature.
     UnsignedByConfig,
+    /// Signing was on but the key failed to load; the checkpoint carries no signature.
     UnsignedKeyFailed,
 }
 
@@ -86,7 +99,9 @@ pub enum CheckpointSigning {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CheckpointSummary {
+    /// Entries covered by the checkpoint.
     pub tree_size: u64,
+    /// How the checkpoint was signed.
     pub signing: CheckpointSigning,
 }
 
@@ -95,10 +110,11 @@ pub struct CheckpointSummary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Report {
+    /// Entries read. Those after the last checkpoint are covered by no signature.
     pub entry_count: u64,
     /// The root recomputed from every entry; the empty-tree root for an empty ledger.
     pub final_root: Hash,
-    /// Every checkpoint in tree-size order.
+    /// Every checkpoint in tree-size order; signed only up to the last one.
     pub checkpoints: Vec<CheckpointSummary>,
     /// Tree sizes of checkpoints signed by a different key than the previous signed one.
     pub key_changes: Vec<u64>,
@@ -117,6 +133,7 @@ impl Report {
         CAVEAT
     }
 
+    /// The checkpoint with the largest tree size.
     #[must_use]
     pub fn latest_checkpoint(&self) -> Option<&CheckpointSummary> {
         self.checkpoints.last()
@@ -169,6 +186,7 @@ pub struct VerifyOptions<'a> {
 }
 
 impl<'a> VerifyOptions<'a> {
+    /// Options that trust nothing outside the ledger.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -184,7 +202,8 @@ impl<'a> VerifyOptions<'a> {
         self
     }
 
-    /// Require every signed checkpoint to carry this key id.
+    /// Require every checkpoint to be signed by this key id. This pins the signer, not the
+    /// history: a same-key rewrite still passes.
     #[must_use]
     pub const fn with_trusted_key_id(mut self, key_id: KeyId) -> Self {
         self.trusted_key_id = Some(key_id);
@@ -209,16 +228,22 @@ pub enum ProofAnchor {
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum VerifyError {
+    /// The ledger file could not be read.
     #[error(transparent)]
     Read(#[from] ReaderError),
+    /// The supplied trusted checkpoint carries a bad signature.
     #[error("the trusted checkpoint's signature does not verify")]
     TrustedCheckpointInvalid,
+    /// The requested sequence is not in the tree.
     #[error("sequence {seq} is outside a tree of {total} entries")]
     SequenceOutOfRange { seq: u64, total: u64 },
+    /// No checkpoint is stored at the requested size.
     #[error("no checkpoint is stored for tree size {tree_size}")]
     NoCheckpoint { tree_size: u64 },
+    /// Entries around `seq` are not consecutive.
     #[error("entries are not consecutive near sequence {seq}; run verify")]
     NotSequential { seq: u64 },
+    /// A Merkle computation failed.
     #[error(transparent)]
     Merkle(#[from] MerkleError),
 }
@@ -281,9 +306,19 @@ impl<'a> Walk<'a> {
 
     fn run(&mut self) -> Result<(), Stop> {
         self.at_size(0)?;
-        for row in self.reader.entries(0) {
-            let (key, bytes) = row?;
-            self.entry(key, &bytes)?;
+        let reader = self.reader;
+        // Entry pages and checkpoint lookups are separate read transactions, so a checkpoint
+        // can name a size committed after the last page. Re-read from where the walk stopped
+        // while that makes progress; only a checkpoint still past the end is a failure.
+        loop {
+            let before = self.expected_seq;
+            for row in reader.entries(before) {
+                let (key, bytes) = row?;
+                self.entry(key, &bytes)?;
+            }
+            if self.next_checkpoint.is_none() || self.expected_seq == before {
+                break;
+            }
         }
         if let Some(size) = self.next_checkpoint {
             return Err(fail(size, Check::CheckpointRoot));

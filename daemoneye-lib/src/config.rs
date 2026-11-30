@@ -141,7 +141,9 @@ impl DatabaseConfig {
 pub struct AuditConfig {
     /// Ledger file path
     pub ledger_path: PathBuf,
-    /// Sign checkpoints with Ed25519
+    /// Sign checkpoints with Ed25519. The key is created at first start on an empty ledger;
+    /// enabling this on a ledger that already has entries does not create one, and its
+    /// checkpoints stay unsigned until a new ledger is started.
     pub signing_enabled: bool,
 }
 

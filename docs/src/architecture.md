@@ -305,7 +305,7 @@ message DetectionResult {
 - **Access**: procmond write-only
 - **Features**: Per-entry BLAKE3 hash chaining, RFC 6962 Merkle tree, Ed25519-signed checkpoints, offline inclusion proofs
 - **Implementation**: `daemoneye-lib/src/audit/` (tree, entries, verification) and `procmond/src/audit_writer/` (the only writer); see [ADR-0016](../adr/0016-the-ledger-commits-what-procmond-records.md)
-- **Limit**: The ledger is local evidence of alteration, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently, and detecting that needs a checkpoint or key id the operator kept elsewhere. Commercial tiers extend this foundation, are sold separately and are not in this repo.
+- **Limit**: The ledger is local evidence of alteration, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently under the same key id. Only a checkpoint the operator kept off the host detects that, and only for the history it covers; a trusted key id detects only a ledger rebuilt under a different key or with signing off. Entries after the last checkpoint are not signed. Commercial tiers extend this foundation, are sold separately and are not in this repo.
 - **Scope**: only broker-connected (actor) mode keeps a ledger
 
 ## Security Architecture

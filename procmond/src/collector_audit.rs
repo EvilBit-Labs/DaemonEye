@@ -35,12 +35,20 @@ impl CycleBatch {
         entries.sort_unstable_by_key(|entry| entry.sequence);
         let mut batch = Self::default();
         for entry in entries {
-            // An entry without a recorded type is redelivered as a start, so it is hashed as one.
-            let kind = entry
-                .event_type
-                .as_deref()
-                .and_then(event_type)
-                .unwrap_or(EventType::Start);
+            // No recorded type is a legacy entry, redelivered as a start and so hashed as one.
+            // An unrecognised type is left out, as `replay_wal` skips it: hashing it as a start
+            // would record a type the WAL never stored.
+            let kind = match entry.event_type.as_deref().map(event_type) {
+                None => EventType::Start,
+                Some(Some(kind)) => kind,
+                Some(None) => {
+                    error!(
+                        sequence = entry.sequence,
+                        "Leaving a WAL entry with an unrecognised event type out of the audit batch"
+                    );
+                    continue;
+                }
+            };
             batch.push(
                 entry.sequence,
                 projection(entry.sequence, &entry.event, kind).leaf(),
@@ -283,6 +291,34 @@ mod tests {
             drift_action(&modified(None, Some("bb"), "executable_hash")),
             None
         );
+    }
+
+    fn wal_entry(sequence: u64, event_type: Option<&str>) -> WalEntry {
+        let mut event = ProcessEvent::from(*snapshot(None));
+        event.timestamp = SystemTime::UNIX_EPOCH;
+        WalEntry {
+            sequence,
+            event,
+            checksum: 0,
+            event_type: event_type.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn recovery_hashes_legacy_entries_as_starts_and_leaves_out_unknown_types() {
+        let batch = CycleBatch::of_wal_entries(vec![
+            wal_entry(3, Some("start")),
+            wal_entry(2, Some("not-a-type")),
+            wal_entry(1, None),
+        ]);
+        let legacy_and_start = CycleBatch::of_wal_entries(vec![
+            wal_entry(1, Some("start")),
+            wal_entry(3, Some("start")),
+        ]);
+
+        assert_eq!(batch.tree.leaf_count(), 2);
+        assert_eq!((batch.first_seq, batch.last_seq), (1, 3));
+        assert_eq!(batch.tree.root(), legacy_and_start.tree.root());
     }
 
     #[tokio::test]

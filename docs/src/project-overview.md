@@ -14,7 +14,7 @@ Detect and alert on suspicious system activity through continuous process monito
 
 ### **Audit-Grade Integrity**
 
-- Certificate Transparency-style (RFC 6962) Merkle tree with offline inclusion proofs, suitable for compliance and forensics as local evidence of alteration
+- Certificate Transparency-style (RFC 6962) Merkle tree with offline inclusion proofs, local evidence of alteration; detecting a rewrite by someone holding the signing key needs a checkpoint kept off the host
 - BLAKE3 hashing for fast, cryptographically secure hash computation
 - Ed25519-signed checkpoints, on by default
 - Append-only audit ledger with monotonic sequence numbers

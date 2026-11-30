@@ -23,6 +23,7 @@ pub const fn is_checkpoint_due(tree_size: u64) -> bool {
     tree_size != 0 && tree_size.is_multiple_of(CHECKPOINT_INTERVAL)
 }
 
+/// Why a checkpoint or export blob could not be encoded or decoded.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum CheckpointError {
@@ -37,11 +38,17 @@ pub enum CheckpointError {
 /// A checkpoint with the frontier needed to resume the tree from it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checkpoint {
+    /// Format version byte, covered by the signature.
     pub version: u8,
+    /// Entries the checkpoint covers, covered by the signature.
     pub tree_size: u64,
+    /// Merkle root at `tree_size`, covered by the signature.
     pub root: Hash,
+    /// Creation time in milliseconds since the Unix epoch, covered by the signature.
     pub created_ms: i64,
+    /// The tree frontier at `tree_size`, to resume appending from.
     pub frontier: Frontier,
+    /// The signature state of this checkpoint.
     pub signing: SigningState,
 }
 
@@ -52,9 +59,13 @@ pub struct Checkpoint {
     reason = "closed set: every match must decide each case"
 )]
 pub enum SignatureVerdict {
+    /// A valid signature from this key.
     ValidSigned { key_id: KeyId },
+    /// Signing was off. Not a valid signature.
     UnsignedByConfig,
+    /// Signing was on but the key failed to load. Not a valid signature.
     UnsignedKeyFailed,
+    /// A signature is present and does not verify.
     BadSignature,
 }
 
@@ -65,6 +76,7 @@ pub enum SignatureVerdict {
     reason = "closed set: every match must decide each case"
 )]
 pub enum CheckpointVerdict {
+    /// The checkpoint is self-consistent; this is its signature outcome.
     Signature(SignatureVerdict),
     /// The stored root or size disagrees with the stored frontier.
     Inconsistent,
@@ -73,10 +85,15 @@ pub enum CheckpointVerdict {
 /// What an export blob carries: enough to check the signature offline, without the frontier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportBlob {
+    /// Format version byte, covered by the signature.
     pub version: u8,
+    /// Entries the checkpoint covers, covered by the signature.
     pub tree_size: u64,
+    /// Merkle root at `tree_size`, covered by the signature.
     pub root: Hash,
+    /// Creation time in milliseconds since the Unix epoch, covered by the signature.
     pub created_ms: i64,
+    /// The signature state of this checkpoint.
     pub signing: SigningState,
 }
 

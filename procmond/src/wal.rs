@@ -602,7 +602,7 @@ impl WriteAheadLog {
     ///
     /// # Errors
     ///
-    /// Returns `WalError` if serialization, file I/O, or rotation fails
+    /// Returns `WalError` if serialization or file I/O fails. A rotation failure is logged, not returned.
     #[allow(clippy::significant_drop_tightening)] // Lock is intentionally held throughout for atomic rotation
     async fn write_entry(&self, entry: WalEntry) -> WalResult<u64> {
         use tokio::io::AsyncWriteExt;
@@ -656,8 +656,12 @@ impl WriteAheadLog {
         );
 
         // Check if rotation is needed - perform atomically within the same lock
-        if state.size >= self.rotation_threshold {
-            self.rotate_file_internal(&mut state).await?;
+        // The entry is already in the file, so a failed rotation must not fail the write: the
+        // caller would treat a persisted record as lost. The next write retries the rotation.
+        if state.size >= self.rotation_threshold
+            && let Err(error) = self.rotate_file_internal(&mut state).await
+        {
+            warn!(sequence, error = %error, "WAL rotation failed after the entry was written");
         }
 
         Ok(sequence)
@@ -1125,6 +1129,33 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].pid, 3001);
         assert_eq!(events[1].pid, 3002);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_write_succeeds_when_rotation_fails_after_append() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::with_rotation_threshold(temp_dir.path().to_path_buf(), 1)
+            .await
+            .expect("Failed to create WAL");
+        // A read-only directory refuses the new segment; the open one stays writable.
+        std::fs::set_permissions(temp_dir.path(), std::fs::Permissions::from_mode(0o500))
+            .expect("Failed to restrict dir");
+        let probe = temp_dir.path().join("probe");
+        let rotation_is_blocked = std::fs::File::create(&probe).is_err();
+
+        let result = wal.write(create_test_event(9001)).await;
+
+        std::fs::set_permissions(temp_dir.path(), std::fs::Permissions::from_mode(0o700))
+            .expect("Failed to restore dir");
+        if !rotation_is_blocked {
+            return; // running as root: permissions do not bind
+        }
+        let sequence = result.expect("a persisted entry must not report a failed write");
+        let replayed = wal.replay_entries().await.expect("Failed to replay");
+        assert!(replayed.iter().any(|entry| entry.sequence == sequence));
     }
 
     #[tokio::test]

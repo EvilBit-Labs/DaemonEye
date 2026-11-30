@@ -48,7 +48,7 @@ procmond writes a hash-chained RFC 6962 Merkle ledger in its own redb file. Each
 
 - **Pros**: would expose a ledger rebuilt under a new key.
 - **Cons**: new stored state, and no help if the attacker also holds the agent's store.
-- **Why not**: verification reports every key id and every signed-to-unsigned or key change, and accepts a trusted key id or checkpoint the operator kept elsewhere.
+- **Why not**: verification reports every key id and every signed-to-unsigned or key change, and accepts a trusted key id, which pins the signer, or a trusted checkpoint kept off the host, which pins the history.
 
 ### Alternative 7: Stop collecting when the ledger fails
 
@@ -66,7 +66,7 @@ procmond writes a hash-chained RFC 6962 Merkle ledger in its own redb file. Each
 
 ### Negative
 
-- Someone with root on the host who holds the signing key can rewrite the whole ledger consistently. Detecting that needs a checkpoint or key id the operator kept elsewhere, a checkpoint taken with `export_checkpoint`, or the key id, passed to verification as trusted. A trusted key id also rejects unsigned checkpoints. Off-box anchoring belongs to the commercial tiers, which extend this foundation, are sold separately and are not in this repo.
+- Someone with root on the host who holds the signing key can rewrite the whole ledger consistently. The rewrite keeps the same key id, so only a checkpoint taken with `export_checkpoint` and kept off the host detects it, and only for the history it covers. A trusted key id detects a ledger rebuilt under a different key, with signing off, or with no checkpoint. Entries after the last checkpoint are not signed. Off-box anchoring belongs to the commercial tiers, which extend this foundation, are sold separately and are not in this repo.
 - The signing key is created only for an empty ledger and never regenerated. A missing or too-wide key file on a non-empty ledger yields unsigned checkpoints.
 - An inclusion proof binds a leaf to a root. A changed stated total is not always detected: index 0 of 3 and index 0 of 4 can both verify.
 - Only broker-connected (actor) mode keeps a ledger. Standalone mode has no WAL to commit from and records nothing.

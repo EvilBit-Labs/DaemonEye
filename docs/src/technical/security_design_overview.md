@@ -292,7 +292,7 @@ impl SqlValidator {
 
 **Implementation Details**: an RFC 6962 Merkle tree over BLAKE3 with a persisted frontier, in `daemoneye-lib/src/audit/`; procmond is the only writer (`procmond/src/audit_writer/`). Each collection cycle commits one batch entry and each procmond action one entry; checkpoints every 64 entries are Ed25519-signed by default. See [ADR-0016](../../adr/0016-the-ledger-commits-what-procmond-records.md).
 
-**Limit**: The ledger is local evidence of alteration, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently, and detecting that needs a checkpoint or key id the operator kept elsewhere. Commercial tiers extend this foundation, are sold separately and are not in this repo.
+**Limit**: The ledger is local evidence of alteration, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently under the same key id. Only a checkpoint the operator kept off the host detects that, and only for the history it covers; a trusted key id detects only a ledger rebuilt under a different key or with signing off. Entries after the last checkpoint are not signed. Commercial tiers extend this foundation, are sold separately and are not in this repo.
 
 ### Key Management
 
@@ -699,7 +699,7 @@ This section explains how DaemonEye addresses specific concerns and requirements
 
 **Audit-Grade Evidence Collection**:
 
-DaemonEye's Merkle tree audit ledger provides cryptographically verifiable evidence that ISSOs can use for compliance reporting and forensic investigations. The system generates offline-verifiable inclusion proofs for ledger entries (one per collection cycle and per procmond action), enabling ISSOs to show that the recorded history was not altered after the fact. Verification reports internal consistency, not proof of integrity: someone with root who holds the signing key can rebuild the ledger, so keep an exported checkpoint or key id elsewhere.
+DaemonEye's Merkle tree audit ledger provides cryptographically verifiable evidence that ISSOs can use for compliance reporting and forensic investigations. The system generates offline-verifiable inclusion proofs for ledger entries (one per collection cycle and per procmond action), enabling ISSOs to detect alteration of the recorded history, given a checkpoint retained off the host. Verification reports internal consistency, not proof of integrity: someone with root who holds the signing key can rebuild the ledger under the same key id, so keep an exported checkpoint off the host. A trusted key id detects only a different key or signing turned off.
 
 **Minimal Attack Surface for High-Risk Environments**:
 
@@ -716,7 +716,7 @@ DaemonEye operates entirely offline, making it suitable for classified environme
 DaemonEye directly implements several NIST SP 800-53 controls that ISSOs must verify:
 
 - **AU-2 (Audit Events)**: Comprehensive logging of all security-relevant events with structured JSON format
-- **AU-9 (Protection of Audit Information)**: Cryptographic integrity protection using BLAKE3 hashing
+- **AU-9 (Protection of Audit Information)**: Local tamper evidence using BLAKE3 hashing and signed checkpoints; detecting a rewrite by a key holder needs a checkpoint kept off the host
 - **AU-10 (Non-Repudiation)**: Merkle tree audit ledger gives evidence of alteration; it does not prove who signed (see the ledger limit above)
 - **SI-4 (Information System Monitoring)**: Continuous process monitoring with real-time threat detection
 - **SC-7 (Boundary Protection)**: Outbound-only network connections with no listening ports
