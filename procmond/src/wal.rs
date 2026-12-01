@@ -923,7 +923,11 @@ impl WriteAheadLog {
     /// # Errors
     ///
     /// Returns `WalError` if file scanning or deletion fails
+    #[allow(clippy::significant_drop_tightening)] // Held throughout: see below
     pub async fn mark_published(&self, up_to_sequence: u64) -> WalResult<()> {
+        // Rotation opens the next file before it moves the counter; holding the write lock
+        // keeps cleanup from deleting that still-empty file in between.
+        let _state = self.file_state.lock().await;
         // Get current file sequence to avoid deleting the active file
         let current_file_seq = self.current_file_sequence.load(Ordering::SeqCst);
 

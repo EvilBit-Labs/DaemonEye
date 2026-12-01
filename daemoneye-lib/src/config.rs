@@ -136,6 +136,9 @@ impl DatabaseConfig {
 }
 
 /// Audit ledger configuration. The signing key sits beside the ledger file.
+///
+/// Both are opened by path, so keep their directory writable only by the account procmond runs
+/// as: anyone who can write there can replace either file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AuditConfig {
