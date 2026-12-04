@@ -655,16 +655,6 @@ impl ProcmondMonitorCollector {
             "Starting Procmond Monitor Collector actor"
         );
 
-        // Events a previous run wrote to the WAL but never committed are recorded first.
-        if let Some(audit) = self.audit.as_mut()
-            && let Some(connector) = self.event_bus_connector.as_ref()
-        {
-            match connector.wal_entries().await {
-                Ok(entries) => audit.recover(entries).await,
-                Err(e) => error!(error = %e, "Audit recovery could not read the WAL"),
-            }
-        }
-
         let mut clean_stop = true;
         let mut consecutive_failures = 0_u32;
         let mut collection_interval = interval(self.current_interval);
