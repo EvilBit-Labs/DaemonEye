@@ -14,9 +14,9 @@ Detect and alert on suspicious system activity through continuous process monito
 
 ### **Audit-Grade Integrity**
 
-- Certificate Transparency-style Merkle tree with inclusion proofs (In Progress) suitable for compliance and forensics
+- Certificate Transparency-style (RFC 6962) Merkle tree with offline inclusion proofs, local evidence of alteration; detecting a rewrite by someone holding the signing key needs a checkpoint kept off the host
 - BLAKE3 hashing for fast, cryptographically secure hash computation
-- Optional Ed25519 signatures for enhanced integrity verification
+- Ed25519-signed checkpoints, on by default
 - Append-only audit ledger with monotonic sequence numbers
 
 ### **Offline-First Operation**
@@ -149,8 +149,8 @@ This repository ships the agent-side Community tier. It is appropriate for indiv
 #### Certificate Transparency Audit Logging
 
 - Cryptographic integrity for forensic analysis
-- Certificate Transparency-style Merkle tree with rs-merkle
-- Ed25519 digital signatures and inclusion proofs (In Progress)
+- RFC 6962 Merkle tree over BLAKE3, persisted in its own redb file
+- Ed25519-signed checkpoints and offline inclusion proofs
 - Millisecond-precision timestamps
 
 #### Resource-Bounded Operation

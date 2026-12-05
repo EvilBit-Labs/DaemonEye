@@ -10,6 +10,8 @@ use daemoneye_lib::{
 };
 use procmond::{
     ProcessEventSource, ProcessSourceConfig,
+    audit_writer::AuditWriter,
+    collector_audit::CollectorAudit,
     event_bus_connector::EventBusConnector,
     monitor_collector::{ProcmondMonitorCollector, ProcmondMonitorConfig},
     pushdown_eval::DEFAULT_COLLECTOR_ID,
@@ -181,7 +183,7 @@ pub async fn main() -> anyhow::Result<()> {
 
     // Load configuration
     let config_loader = config::ConfigLoader::new("procmond");
-    let _config = config_loader.load()?;
+    let config = config_loader.load()?;
 
     // Detect security privileges early (infallible - returns degraded on failure)
     let security_ctx = detect_privileges();
@@ -423,6 +425,30 @@ pub async fn main() -> anyhow::Result<()> {
         })?;
         let mut collector_event_bus = EventBusConnector::new(collector_wal_dir).await?;
 
+        // Open the audit ledger and record this start. A ledger that cannot be opened does not
+        // stop collection; it shows as degraded health.
+        let audit_config = config.audit.clone();
+        let privilege_names = security_ctx.capabilities.clone();
+        let mut audit = tokio::task::spawn_blocking(move || {
+            let writer = AuditWriter::open(&audit_config.ledger_path, audit_config.signing_enabled);
+            CollectorAudit::start(writer, privilege_names)
+        })
+        .await
+        .context("audit ledger start-up task failed")?;
+        if let Some(reason) = audit.degraded() {
+            warn!(reason = %reason, "Audit ledger is not recording");
+        }
+        // A sequence the ledger already committed is never handed out again.
+        if let Some(last) = audit.last_wal_seq() {
+            collector_event_bus.raise_sequence_floor(last.saturating_add(1));
+        }
+        // Recover before delivery replay: replay deletes the WAL segments it delivers, and the
+        // events in them may not be in the ledger yet.
+        match collector_event_bus.wal_entries().await {
+            Ok(entries) => audit.recover(entries).await,
+            Err(e) => error!(error = %e, "Audit recovery could not read the WAL"),
+        }
+
         // Connect collector's EventBusConnector and replay WAL (required for publishing)
         match collector_event_bus.connect().await {
             Ok(()) => {
@@ -442,6 +468,8 @@ pub async fn main() -> anyhow::Result<()> {
         // Take backpressure receiver from the collector's event bus (not the shared one)
         // so the backpressure monitor listens to the correct connector
         let collector_backpressure_rx = collector_event_bus.take_backpressure_receiver();
+
+        collector.set_audit(audit);
 
         collector.set_event_bus_connector(collector_event_bus);
 

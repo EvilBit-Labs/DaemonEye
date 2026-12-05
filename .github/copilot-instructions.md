@@ -534,8 +534,8 @@ fn validate_query_complexity(statement: &Statement) -> Result<(), ValidationErro
 ## Key Dependencies & Patterns
 
 - **Database**: redb pure Rust embedded database for event storage
-- **Audit Ledger**: Certificate Transparency-style Merkle tree with BLAKE3 hashing for tamper-evident logging
-- **Cryptographic Integrity**: `rs-merkle` for efficient inclusion proofs, Ed25519 for optional signatures
+- **Audit Ledger**: Certificate Transparency-style Merkle tree with BLAKE3 hashing for local tamper evidence (not proof of integrity)
+- **Cryptographic Integrity**: hand-rolled RFC 6962 Merkle tree (`rs_merkle` is a test oracle only), Ed25519-signed checkpoints
 - **CLI**: clap v4 with derive macros, support `--json` output + `NO_COLOR`
 - **Async**: Tokio runtime with structured logging via `tracing`
 - **Process enumeration**: `sysinfo` crate with platform-specific optimizations

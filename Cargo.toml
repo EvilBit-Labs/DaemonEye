@@ -87,6 +87,9 @@ datafusion = { version = "56.0.0", default-features = false, features = [
     "string_expressions",
 ] }
 dirs = "7.0.0"
+# Exact-pinned: Ed25519 checkpoint signatures; a version bump must be reviewed,
+# not absorbed. See AGENTS.md "Dependency Security".
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }
 figment = { version = "0.10.19", features = ["toml", "json", "env"] }
 futures = "0.3.34"
 futures-util = "0.3.34"
@@ -94,6 +97,9 @@ futures-util = "0.3.34"
 # FFI-free (no cmake/C build deps), MIT-licensed. Pinned because it produces
 # integrity-adjacent data. See AGENTS.md "Dependency Security".
 fuzzyhash = "=0.2.2"
+
+# Exact-pinned: OS RNG for the checkpoint signing seed. See AGENTS.md "Dependency Security".
+getrandom = "=0.4.2"
 
 # System information and IPC
 hostname-validator = "1.1.1"
@@ -229,6 +235,8 @@ windows = { version = "0.62.2", features = [
 ] }
 windows-service = "0.8.1"
 winreg = "0.56.0"
+# Exact-pinned: wipes the signing seed on drop. See AGENTS.md "Dependency Security".
+zeroize = "=1.9.1"
 
 # Workspace lint configuration
 [workspace.lints.rust]
