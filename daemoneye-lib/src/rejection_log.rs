@@ -1,10 +1,10 @@
 //! Agent-side hash-chained record of rule-load and registration rejections (R4, R8).
 //!
-//! Rejections happen in `daemoneye-agent`, and the `audit_ledger` table is procmond-write /
+//! Rejections happen in `daemoneye-agent`, and the audit ledger is procmond-write /
 //! others-read. Routing agent-observed rejections through procmond would invert that boundary for
 //! no forensic gain, so the agent keeps its own chain here. This store is a **bounded in-memory
-//! window**, not durable retention: persistence and Merkle inclusion proofs belong to the
-//! audit-ledger work and are deliberately absent.
+//! window**, not durable retention: it is not committed to the audit ledger, which records only
+//! what procmond observes and does.
 //!
 //! The chain reuses [`crate::crypto::AuditEntry::compute_entry_hash_input`] so there is exactly one
 //! canonical hash-input format in the workspace for a later persistence layer to adopt.
@@ -200,8 +200,8 @@ impl RejectionRecord {
 
 /// Hash-chained store of the agent's own rejections, bounded to a fixed window.
 ///
-/// In-memory only. Nothing here opens the `audit_ledger` table, for reading or for writing — the
-/// durable, forensically complete record is the audit ledger, which is T8's work. This is the
+/// In-memory only. Nothing here opens the audit ledger, for reading or for writing, and these
+/// records are not in it. This is the
 /// agent's live view of its own refusals, and it is **lossy by design**: registration is reachable
 /// over IPC, so an unbounded chain would let a collector retrying with a stale token exhaust the
 /// agent's memory budget. At [`MAX_REJECTION_RECORDS`] the oldest record is evicted to make room

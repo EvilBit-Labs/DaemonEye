@@ -34,13 +34,13 @@ Every architectural decision in this repo — privilege separation, protobuf IPC
 
 ### Principles
 
-| Principle                | Description                                                                   |
-| ------------------------ | ----------------------------------------------------------------------------- |
-| **Customer sovereignty** | All telemetry owned by the customer; no automatic egress to external services |
-| **Silent observation**   | Default mode is passive; rules and traces generate no host-visible artifacts  |
-| **Auditable forensics**  | All events Ed25519-signed, recorded in write-only audit ledger                |
-| **Air-gap friendly**     | Fully functional offline; signed bundles for rule and update distribution     |
-| **Privacy defaults**     | Command args masked by default; RBAC for trace initiation                     |
+| Principle                | Description                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| **Customer sovereignty** | All telemetry owned by the customer; no automatic egress to external services         |
+| **Silent observation**   | Default mode is passive; rules and traces generate no host-visible artifacts          |
+| **Auditable forensics**  | Collection cycles and procmond actions committed to a signed, write-only audit ledger |
+| **Air-gap friendly**     | Fully functional offline; signed bundles for rule and update distribution             |
+| **Privacy defaults**     | Command args masked by default; RBAC for trace initiation                             |
 
 **Source of Truth**: Technical requirements for the Community tier live in `spec/` and `.kiro/specs/daemoneye-core-monitoring/`. Higher-tier designs are maintained privately and are not part of this repo.
 
@@ -166,20 +166,20 @@ The dashed line to "External tiers" indicates that `daemoneye-agent`'s outbound 
 
 ### Dependencies
 
-| Category      | Crate     | Version |
-| ------------- | --------- | ------- |
-| Runtime       | tokio     | 1.0+    |
-| Serialization | serde     | 1.0+    |
-| CLI           | clap      | 4.0+    |
-| Database      | redb      | 4.2+    |
-| Process       | sysinfo   | 0.37+   |
-| Logging       | tracing   | 0.1+    |
-| Errors        | thiserror | 2.0+    |
-| Errors        | anyhow    | 1.0+    |
-| Crypto        | blake3    | 1.8+    |
-| Crypto        | rs-merkle | 1.5+    |
-| Testing       | insta     | 1.0+    |
-| Benchmarks    | criterion | 0.7+    |
+| Category      | Crate         | Version |
+| ------------- | ------------- | ------- |
+| Runtime       | tokio         | 1.0+    |
+| Serialization | serde         | 1.0+    |
+| CLI           | clap          | 4.0+    |
+| Database      | redb          | 4.6+    |
+| Process       | sysinfo       | 0.37+   |
+| Logging       | tracing       | 0.1+    |
+| Errors        | thiserror     | 2.0+    |
+| Errors        | anyhow        | 1.0+    |
+| Crypto        | blake3        | 1.8+    |
+| Crypto        | ed25519-dalek | 3.0+    |
+| Testing       | insta         | 1.0+    |
+| Benchmarks    | criterion     | 0.7+    |
 
 ### OS Support
 
@@ -229,12 +229,11 @@ The dashed line to "External tiers" indicates that `daemoneye-agent`'s outbound 
 - SQL injection prevention: AST validation at rule load time [Implemented]; SQL-based rule execution \[Implemented: `RuleExecutor` over DataFusion, see `detection/execution/`\]. Pipeline is two-phase: sqlparser lowers the custom dialect (spec §4.10) at rule-compile time into (a) protobuf collection tasks and (b) derived standard SQL; the runtime executor only sees the derived SQL, never the original dialect.
 - Credentials: Environment variables or OS keychain, never hardcoded
 - No inbound network: Outbound-only for alerts
-- Audit trail: BLAKE3 hash-chained audit ledger [Implemented]; Merkle tree inclusion proofs \[In Progress — `generate_inclusion_proof()` returns empty vec, see `crypto.rs`\]
+- Audit trail: BLAKE3 hash-chained, RFC 6962 Merkle audit ledger written only by procmond \[Implemented, ADR-0016\]: one batch entry per collection cycle, one entry per procmond action, Ed25519-signed checkpoints, offline inclusion proofs (`daemoneye-lib/src/audit/`). Limit: it is local evidence of alteration. Someone with root who holds the signing key can rewrite the whole ledger consistently, keeping the same key id. Only a checkpoint kept off the host detects that, and only for the history it covers; a trusted key id detects only a different key or signing turned off. Entries after the last checkpoint are not signed. Commercial tiers extend this foundation, are sold separately and are not in this repo. Only broker-connected (actor) mode keeps a ledger
 
 ### Planned Hardening (Community)
 
 - SLSA Level 3 provenance, Cosign signatures [Planned]
-- Merkle tree with inclusion proofs \[In Progress — chain hashing implemented; inclusion proof generation stubbed in `crypto.rs`\]
 - Sandboxed detection engine (read-only DB) [Planned]
 - Query whitelist (SELECT only with approved functions) \[Implemented: the load-time allowlist refuses any other function call, and the executor registers only those seven functions (`hex`, `instr`, `length`, `like`, `match`, `regexp`, `unhex`), replacing DataFusion's defaults. Function-like syntax that parses to its own AST node (`SUBSTR`, `TRIM`, `POSITION`, ...) is refused at load by variant, so nothing loads that the executor cannot run\]
 

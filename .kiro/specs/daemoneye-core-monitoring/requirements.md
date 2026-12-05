@@ -103,8 +103,8 @@ Decided 2026-06-09 to sequence solo-maintainer effort toward OSS v1.0.0:
 
 #### Acceptance Criteria
 
-1. WHEN security events occur THEN the system SHALL record them in an append-only audit ledger with monotonic sequence numbers
-2. WHEN creating audit entries THEN the system SHALL include timestamp, actor, action, payload hash, previous hash, and entry hash
+1. WHEN a collection cycle ends or procmond takes a security-relevant action THEN the system SHALL record each cycle's recorded events (one batch entry holding the WAL sequence range, count and a Merkle root over the events' hashes) and each action in an append-only audit ledger with monotonic sequence numbers
+2. WHEN creating audit entries THEN the system SHALL include timestamp, kind, payload hash, previous hash, and entry hash
 3. WHEN computing hashes THEN the system SHALL use BLAKE3 for fast, cryptographically secure hash computation
 4. WHEN verifying integrity THEN the system SHALL provide chain verification function to detect tampering
 5. WHEN audit events are recorded THEN the system SHALL maintain proper ordering and millisecond-precision timestamps
