@@ -7,11 +7,12 @@
 **In:**
 
 - Move ledger persistence into procmond: append-only `AUDIT_LEDGER`/`AUDIT_CHECKPOINTS`/`AUDIT_FRONTIER` in a separate redb (write-only handle, `0640`, `daemoneye` group).
-- Real `rs_merkle` inclusion proofs (replace `vec![]` stub in file:daemoneye-lib/src/crypto.rs), MMR-frontier checkpoints, optional Ed25519-signed checkpoints (key `0400`, `secrecy`/`zeroize`).
-- Chain verification + recovery/consistency check; audit hooks in `ProcessMessageHandler` for security-relevant events.
-- Agent opens ledger read-only and serves CLI audit verify/prove/checkpoint over IPC (CLI never opens ledger directly).
+- Inclusion proofs from an RFC 6962 Merkle tree over BLAKE3 (`rs_merkle` is a test oracle only), persisted-frontier checkpoints, Ed25519-signed checkpoints (key `0400`, `secrecy`/`zeroize`). See ADR-0016.
+- Commit each collection cycle's recorded events (one batch entry per cycle: first and last WAL sequence, count, Merkle root over each sanitised event's hash) and procmond's security-relevant actions (start, privileges detected, config update received, executable-hash drift, clean stop, signing key created or failed).
+- Chain verification + recovery/consistency check; library functions `verify`, `prove`, `export_checkpoint` and the batch check, over a read-only handle.
+- Local evidence only: anchoring checkpoints off the host is outside this repo.
 
-**Out:** CLI command surface itself (T10) beyond the agent-side API.
+**Out:** the agent IPC surface and CLI command surface for audit verify/prove/checkpoint (T10); tying stored rows to batch entries (T12); entries for actions that originate in the agent.
 
 ## Spec references
 
@@ -21,11 +22,11 @@
 
 ## Key touchpoints
 
-- file:daemoneye-lib/src/crypto.rs — `AuditLedger`/`AuditEntry`/`Blake3Hasher`; replace `generate_inclusion_proof()` `vec![]` stub with real `rs_merkle` proofs; add MMR-frontier checkpoints + optional Ed25519-signed checkpoints.
-- procmond — new audit-writer module owning the write-only handle; audit hooks in the `ProcessMessageHandler`/collection path; separate redb file (`AUDIT_LEDGER`/`AUDIT_CHECKPOINTS`/`AUDIT_FRONTIER`), `0640`, `daemoneye` group.
-- Agent opens ledger **read-only** and serves CLI audit verify/prove/checkpoint over IPC (file:daemoneye-lib/src/ipc/); CLI never opens the ledger directly.
-- Deps present: `rs_merkle`, `blake3`. New deps: `ed25519-dalek` (signing), `secrecy`/`zeroize` (key handling); key file `0400` under procmond UID.
-- Reference: Tech Plan "Audit ledger DB" + design.md "Audit Ledger (redb + rs-merkle)".
+- file:daemoneye-lib/src/audit/ — Merkle tree, entries, event hash, checkpoints, signing, read-only reader, verification. `crypto.rs` keeps BLAKE3 hashing and the hash-chained entry encoding.
+- procmond — `audit_writer` module owns the only writable handle; the commit hooks sit in the collection cycle and the start/stop path; separate redb file (`AUDIT_LEDGER`/`AUDIT_CHECKPOINTS`/`AUDIT_FRONTIER`), `0640`; the `daemoneye` group is assigned with privilege drop (T9). Only broker-connected (actor) mode keeps a ledger.
+- Readers open the ledger **read-only** through `daemoneye-lib`; the agent/CLI request path is T10.
+- Deps present: `blake3`. New deps: `ed25519-dalek` (signing), `secrecy`/`zeroize` (key handling); key file `0400` under procmond UID.
+- Reference: Tech Plan "Audit ledger DB" + design.md "Audit Ledger" + ADR-0016.
 
 ## Testing & quality gates
 

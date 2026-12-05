@@ -10,6 +10,7 @@
 - Management commands: `rules` (incl. file-based + minimal interactive create), `alerts`, `health`, `data`, `config`, `service`; YAML config hierarchy; destructive actions confirm by default with `--yes`/`--force`.
 - Health/diagnostics: color-coded overview surfacing collection rate, rule eval latency, alert delivery health, redb write latency, and degraded-detection summary.
 - CLI robustness: insta snapshot tests, actionable errors, shell completions (bash/zsh/fish/PowerShell).
+- Audit requests (deferred from T8): the CLI-to-agent request kinds and agent handlers for `audit verify`, `audit prove` and `audit export-checkpoint`, over the `daemoneye-lib` functions `verify`, `prove` and `export_checkpoint`. The agent opens the ledger read-only; `ipc.proto` has no such request kinds yet. Verify output must keep the statement that internal consistency is not proof of integrity, and accept a trusted checkpoint and a trusted key id.
 
 **Out:** Interactive REPL shell (post-v1.0).
 

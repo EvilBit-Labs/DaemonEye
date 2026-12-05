@@ -57,7 +57,7 @@ graph LR
 - **Language**: Rust 2024 Edition
 - **Runtime**: Tokio async runtime
 - **Event Store**: redb (pure Rust embedded database)
-- **Audit Ledger**: Certificate Transparency-style Merkle tree
+- **Audit Ledger**: Certificate Transparency-style (RFC 6962) Merkle tree over BLAKE3
 - **IPC**: Custom Protobuf over Unix Sockets
 - **CLI**: clap v4 with derive macros
 - **Configuration**: figment with hierarchical loading
