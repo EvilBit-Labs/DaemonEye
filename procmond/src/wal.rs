@@ -35,6 +35,8 @@
 //! - **CRC32 Mismatch**: Entry is skipped with a warning log
 //! - **Deserialization Error**: Entry is skipped with a warning log
 //! - **Partial Write**: Detected during replay when reading truncated entries
+//! - **Quarantine**: A file holding such an entry is renamed with a `.quarantined` suffix
+//!   where cleanup would have removed it; a file replay cannot read is renamed at once
 //!
 //! # Examples
 //!
@@ -223,6 +225,8 @@ pub struct WalFileMetadata {
     pub max_sequence: u64,
     /// Number of valid entries in this file
     pub entry_count: u64,
+    /// The file holds an entry that is corrupt or cut short
+    pub damaged: bool,
 }
 
 /// Write-Ahead Log for event persistence and crash recovery.
@@ -494,19 +498,24 @@ impl WriteAheadLog {
             // Read entry data - handle EOF/errors
             let entry_data = match Self::read_entry_data(&mut file, length).await {
                 Ok(data) => data,
-                Err(ReadResult::Eof) => break,
+                Err(ReadResult::Eof) => {
+                    metadata.damaged = true;
+                    break;
+                }
                 Err(ReadResult::Io(e)) => return Err(WalError::Io(e)),
             };
 
             // Try to deserialize and verify; update metadata if valid
-            if let Some(entry) = Self::deserialize_and_verify_entry(&entry_data) {
-                if first_entry {
-                    metadata.min_sequence = entry.sequence;
-                    first_entry = false;
-                }
-                metadata.max_sequence = entry.sequence;
-                metadata.entry_count = metadata.entry_count.saturating_add(1);
+            let Some(entry) = Self::deserialize_and_verify_entry(&entry_data) else {
+                metadata.damaged = true;
+                continue;
+            };
+            if first_entry {
+                metadata.min_sequence = entry.sequence;
+                first_entry = false;
             }
+            metadata.max_sequence = entry.sequence;
+            metadata.entry_count = metadata.entry_count.saturating_add(1);
         }
 
         Ok(metadata)
@@ -793,14 +802,18 @@ impl WriteAheadLog {
     ///
     /// # Errors
     ///
+    /// A file other than the active one that cannot be read is quarantined, so later cleanup
+    /// cannot remove events that were never replayed.
+    ///
     /// Returns `WalError` if directory scanning or fundamental I/O fails
     pub async fn replay_entries(&self) -> WalResult<Vec<WalEntry>> {
         let mut all_entries = Vec::new();
         let files = self.list_wal_files().await?;
+        let active = self.current_file_sequence.load(Ordering::SeqCst);
 
         debug!(file_count = files.len(), "Starting WAL entry replay");
 
-        for (_sequence, path) in files {
+        for (sequence, path) in files {
             match self.replay_file_entries(&path).await {
                 Ok(entries) => {
                     debug!(
@@ -812,6 +825,11 @@ impl WriteAheadLog {
                 }
                 Err(e) => {
                     warn!("Error replaying WAL file {path:?}: {e}");
+                    if u64::from(sequence) != active
+                        && let Err(error) = Self::quarantine_wal_file(&path).await
+                    {
+                        warn!(file = ?path, %error, "Failed to quarantine unreadable WAL file");
+                    }
                 }
             }
         }
@@ -976,26 +994,24 @@ impl WriteAheadLog {
             // Scan the file to get its event sequence range
             match Self::scan_file_metadata(&path).await {
                 Ok(metadata) => {
-                    // Delete only when every event is at or below the cutoff.
-                    if metadata.max_sequence > 0 && metadata.max_sequence <= up_to_sequence {
-                        self.delete_wal_file(file_sequence).await?;
-                        debug!(
-                            file_sequence = file_sequence,
-                            max_event_sequence = metadata.max_sequence,
-                            up_to_sequence = up_to_sequence,
-                            "Deleted finished WAL file"
-                        );
-                    } else if metadata.max_sequence > up_to_sequence {
+                    // Remove only when every event is at or below the cutoff.
+                    if metadata.max_sequence > up_to_sequence {
                         debug!(
                             file_sequence = file_sequence,
                             max_event_sequence = metadata.max_sequence,
                             up_to_sequence = up_to_sequence,
                             "Keeping WAL file with events above the cutoff"
                         );
+                    } else if metadata.damaged {
+                        Self::quarantine_wal_file(&path).await?;
                     } else {
-                        // Empty file (max_sequence == 0), safe to delete
                         self.delete_wal_file(file_sequence).await?;
-                        debug!(file_sequence = file_sequence, "Deleted empty WAL file");
+                        debug!(
+                            file_sequence = file_sequence,
+                            max_event_sequence = metadata.max_sequence,
+                            up_to_sequence = up_to_sequence,
+                            "Deleted finished or empty WAL file"
+                        );
                     }
                 }
                 Err(e) => {
@@ -1011,6 +1027,16 @@ impl WriteAheadLog {
 
         // A file that could not be scanned is tried again on the next call.
         state.cleaned = scanned_all.then_some((up_to_sequence, current_file_seq));
+        Ok(())
+    }
+
+    /// Moves a file aside as `<name>.quarantined`, where replay and cleanup no longer see it.
+    // shortcut: quarantined files are never removed, add a size cap if they accumulate
+    async fn quarantine_wal_file(path: &Path) -> WalResult<()> {
+        let mut aside = path.as_os_str().to_owned();
+        aside.push(".quarantined");
+        fs::rename(path, &aside).await.map_err(WalError::Io)?;
+        warn!(file = ?aside, "Quarantined a damaged WAL file for inspection");
         Ok(())
     }
 
@@ -2329,6 +2355,62 @@ mod tests {
 
         wal.mark_published(1000).await.expect("Failed to mark");
         assert_eq!(wal.list_wal_files().await.expect("Failed to list").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn damaged_file_is_quarantined_not_deleted() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::with_rotation_threshold(temp_dir.path().to_path_buf(), 100)
+            .await
+            .expect("Failed to create WAL");
+        for i in 1..=20 {
+            wal.write(create_test_event(34_000 + i))
+                .await
+                .expect("Failed to write");
+        }
+        let files = wal.list_wal_files().await.expect("Failed to list");
+        assert!(files.len() > 2, "Need multiple files for this test");
+        let damaged = files[0].1.clone();
+        std::fs::write(&damaged, b"not a wal entry").expect("Failed to corrupt file");
+
+        wal.mark_published(u64::MAX).await.expect("Failed to mark");
+
+        assert_eq!(wal.list_wal_files().await.expect("Failed to list").len(), 1);
+        let mut aside = damaged.into_os_string();
+        aside.push(".quarantined");
+        assert_eq!(
+            std::fs::read(aside).expect("quarantined file must exist"),
+            b"not a wal entry"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unreadable_file_is_quarantined_at_replay() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::with_rotation_threshold(temp_dir.path().to_path_buf(), 100)
+            .await
+            .expect("Failed to create WAL");
+        for i in 1..=20 {
+            wal.write(create_test_event(35_000 + i))
+                .await
+                .expect("Failed to write");
+        }
+        let files = wal.list_wal_files().await.expect("Failed to list");
+        let unreadable = files[0].1.clone();
+        // A directory in the file's place fails to read whoever runs the test.
+        std::fs::remove_file(&unreadable).expect("Failed to remove file");
+        std::fs::create_dir_all(&unreadable).expect("Failed to create dir");
+
+        wal.replay_entries().await.expect("Failed to replay");
+
+        assert_eq!(
+            wal.list_wal_files().await.expect("Failed to list").len(),
+            files.len() - 1
+        );
+        let mut aside = unreadable.into_os_string();
+        aside.push(".quarantined");
+        assert!(std::path::Path::new(&aside).exists());
     }
 
     #[tokio::test]

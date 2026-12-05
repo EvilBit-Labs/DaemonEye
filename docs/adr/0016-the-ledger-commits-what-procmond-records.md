@@ -71,7 +71,7 @@ procmond writes a hash-chained RFC 6962 Merkle ledger in its own redb file. Each
 - An inclusion proof binds a leaf to a root. A changed stated total is not always detected: index 0 of 3 and index 0 of 4 can both verify.
 - Only broker-connected (actor) mode keeps a ledger. Standalone mode has no WAL to commit from and records nothing.
 - redb's single-writer mode needs byte-range locks. On platforms without them (for example FreeBSD) procmond still writes the ledger, in redb's default mode, but the read-only handle reports the platform as unsupported, so verification is not available there. That path has no CI coverage.
-- The WAL keeps a delivered file until the ledger has committed past it, so a crash before a cycle's batch commits leaves its events for recovery at the next start. Two cases are not covered: while the ledger is failing or refusing the WAL keeps nothing back, so that its failure cannot fill the disk; and a WAL file that cannot be read at start-up is not recovered, with no gap entry recorded for it.
+- The WAL keeps a delivered file until the ledger has committed past it, so a crash before a cycle's batch commits leaves its events for recovery at the next start. Two cases are not covered: while the ledger is failing or refusing the WAL keeps nothing back, so that its failure cannot fill the disk; and a WAL file that cannot be read at start-up is not recovered, with no gap entry recorded for it. That file, and any file holding a damaged entry, is renamed with a `.quarantined` suffix and kept, not removed.
 
 ### Risks
 
