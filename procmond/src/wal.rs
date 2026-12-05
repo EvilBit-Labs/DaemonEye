@@ -2372,7 +2372,7 @@ mod tests {
         wal.set_ledger_committed(u64::MAX)
             .await
             .expect("Failed to set");
-        assert!(wal.list_wal_files().await.expect("Failed to list").len() < written);
+        assert_eq!(wal.list_wal_files().await.expect("Failed to list").len(), 1);
     }
 
     #[tokio::test]
