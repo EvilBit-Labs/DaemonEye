@@ -530,6 +530,17 @@ impl ProcmondMonitorCollector {
         self.buffer_level_percent = Some(level_percent);
     }
 
+    /// Tells the WAL how far the ledger has committed, so it keeps what the ledger lacks.
+    async fn hold_wal_to_ledger(&self) {
+        if let (Some(audit), Some(connector)) =
+            (self.audit.as_ref(), self.event_bus_connector.as_ref())
+        {
+            connector
+                .set_ledger_committed(audit.wal_retention_bound())
+                .await;
+        }
+    }
+
     /// Sets the audit ledger this collector records its cycles and actions in.
     pub fn set_audit(&mut self, audit: CollectorAudit) {
         self.audit = Some(audit);
@@ -1036,6 +1047,9 @@ impl ProcmondMonitorCollector {
             }
         }
 
+        // An action since the last batch may have brought a failing ledger back.
+        self.hold_wal_to_ledger().await;
+
         // Publish process events via EventBusConnector if configured
         // Events go to events.process.start, events.process.stop, or events.process.modify
         // Only publish events that have a lifecycle change (skip unchanged processes)
@@ -1087,6 +1101,7 @@ impl ProcmondMonitorCollector {
             }
             audit.batch(batch).await;
         }
+        self.hold_wal_to_ledger().await;
 
         // Send process events to collector-core channel with backpressure handling
         for process_event in process_events {

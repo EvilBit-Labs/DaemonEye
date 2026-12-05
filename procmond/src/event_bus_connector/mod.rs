@@ -574,6 +574,14 @@ impl EventBusConnector {
         self.wal.raise_sequence_floor(min_next);
     }
 
+    /// Keeps WAL files until the audit ledger is past them; see
+    /// [`WriteAheadLog::set_ledger_committed`].
+    pub async fn set_ledger_committed(&self, sequence: u64) {
+        if let Err(e) = self.wal.set_ledger_committed(sequence).await {
+            warn!(sequence, error = %e, "WAL cleanup failed after updating the ledger retention bound");
+        }
+    }
+
     /// Every entry the WAL still holds, in sequence order.
     ///
     /// # Errors

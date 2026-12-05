@@ -442,12 +442,15 @@ pub async fn main() -> anyhow::Result<()> {
         if let Some(last) = audit.last_wal_seq() {
             collector_event_bus.raise_sequence_floor(last.saturating_add(1));
         }
-        // Recover before delivery replay: replay deletes the WAL segments it delivers, and the
-        // events in them may not be in the ledger yet.
+        // Recover before delivery replay, then bound WAL cleanup by the ledger, so replay keeps
+        // what a committing ledger has not recorded.
         match collector_event_bus.wal_entries().await {
             Ok(entries) => audit.recover(entries).await,
             Err(e) => error!(error = %e, "Audit recovery could not read the WAL"),
         }
+        collector_event_bus
+            .set_ledger_committed(audit.wal_retention_bound())
+            .await;
 
         // Connect collector's EventBusConnector and replay WAL (required for publishing)
         match collector_event_bus.connect().await {
