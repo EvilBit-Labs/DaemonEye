@@ -260,6 +260,8 @@ struct WalFileState {
     min_sequence: u64,
     /// Maximum event sequence in current file (0 if empty)
     max_sequence: u64,
+    /// Cutoff and active file of the last complete cleanup; the same pair frees nothing new.
+    cleaned: Option<(u64, u64)>,
 }
 
 impl WriteAheadLog {
@@ -379,6 +381,7 @@ impl WriteAheadLog {
             size: file_size,
             min_sequence: min_seq,
             max_sequence: max_seq,
+            cleaned: None,
         };
 
         Ok(Self {
@@ -951,15 +954,19 @@ impl WriteAheadLog {
     async fn remove_finished_files(&self) -> WalResult<()> {
         // Rotation opens the next file before it moves the counter; holding the write lock
         // keeps cleanup from deleting that still-empty file in between.
-        let _state = self.file_state.lock().await;
+        let mut state = self.file_state.lock().await;
         let up_to_sequence = self
             .published
             .load(Ordering::SeqCst)
             .min(self.ledger_committed.load(Ordering::SeqCst));
         // Get current file sequence to avoid deleting the active file
         let current_file_seq = self.current_file_sequence.load(Ordering::SeqCst);
+        if state.cleaned == Some((up_to_sequence, current_file_seq)) {
+            return Ok(());
+        }
 
         let files = self.list_wal_files().await?;
+        let mut scanned_all = true;
 
         for (file_sequence, path) in files {
             // Never delete the current active file
@@ -995,6 +1002,7 @@ impl WriteAheadLog {
                     }
                 }
                 Err(e) => {
+                    scanned_all = false;
                     warn!(
                         file_sequence = file_sequence,
                         error = %e,
@@ -1004,6 +1012,8 @@ impl WriteAheadLog {
             }
         }
 
+        // A file that could not be scanned is tried again on the next call.
+        state.cleaned = scanned_all.then_some((up_to_sequence, current_file_seq));
         Ok(())
     }
 
@@ -2330,7 +2340,8 @@ mod tests {
             "delivered but uncommitted events must survive cleanup"
         );
 
-        wal.set_ledger_committed(last_seq)
+        // The bound a failing ledger sets: nothing is held back.
+        wal.set_ledger_committed(u64::MAX)
             .await
             .expect("Failed to set");
         assert!(wal.list_wal_files().await.expect("Failed to list").len() < written);
