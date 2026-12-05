@@ -100,6 +100,8 @@ async fn cycle_commits_one_batch_that_matches_the_wal() {
     // No broker: every event is buffered, and must be in the batch all the same.
     let (mut connector, _wal_dir) = create_isolated_connector().await;
     let mut audit = started(&path);
+    // Nothing committed yet: the WAL holds everything.
+    assert_eq!(audit.wal_retention_bound(), 0);
 
     let batch = cycle(&mut connector, 100..105).await;
     audit.batch(batch).await;
@@ -186,6 +188,16 @@ async fn restart_commits_uncovered_wal_entries_as_one_recovered_batch() {
         .unwrap();
     let mut audit = started(&path);
     audit.recover(connector.wal_entries().await.unwrap()).await;
+    assert_eq!(
+        audit.wal_retention_bound(),
+        connector
+            .wal_entries()
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .sequence
+    );
     let next = cycle(&mut connector, 20..21).await;
     audit.batch(next).await;
     drop(audit);

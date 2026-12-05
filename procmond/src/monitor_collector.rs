@@ -1047,11 +1047,12 @@ impl ProcmondMonitorCollector {
             }
         }
 
+        // An action since the last batch may have brought a failing ledger back.
+        self.hold_wal_to_ledger().await;
+
         // Publish process events via EventBusConnector if configured
         // Events go to events.process.start, events.process.stop, or events.process.modify
         // Only publish events that have a lifecycle change (skip unchanged processes)
-        // An action since the last batch may have brought a failing ledger back.
-        self.hold_wal_to_ledger().await;
         let mut batch = CycleBatch::default();
         if let Some(ref mut connector) = self.event_bus_connector {
             // Update connection status

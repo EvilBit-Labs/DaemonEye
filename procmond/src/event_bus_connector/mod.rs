@@ -578,7 +578,7 @@ impl EventBusConnector {
     /// [`WriteAheadLog::set_ledger_committed`].
     pub async fn set_ledger_committed(&self, sequence: u64) {
         if let Err(e) = self.wal.set_ledger_committed(sequence).await {
-            warn!(sequence, error = %e, "Failed to clean up the WAL after a ledger commit");
+            warn!(sequence, error = %e, "WAL cleanup failed after updating the ledger retention bound");
         }
     }
 
