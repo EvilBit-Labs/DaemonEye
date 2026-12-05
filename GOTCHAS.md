@@ -36,6 +36,14 @@ The workspace denies `clippy::expect_used`, `unwrap_used`, and `panic` outside t
 
 To call a trait method on a type from another crate, the trait must be imported even if you never name it directly — e.g. `use daemoneye_eventbus::rpc::RegistrationProvider;`. Without it the method "doesn't exist" with a confusing error. Common in tests exercising cross-crate behavior.
 
+### 1.5 Run `git commit` Directly With `PROTOC` Exported, Never Under `mise exec`
+
+The pre-commit hooks build the workspace and run `cargo-audit`, so a commit needs `PROTOC` in the environment: `export PROTOC="$(mise which protoc)"`, then plain `git commit`. Do not run it as `mise exec -- git commit`: the `cargo-audit` pre-commit hook fails against git's temporary index when git runs under `mise exec`.
+
+### 1.6 A Lockfile Change and Its Manifest Change Go in the Same Commit
+
+A path-limited commit that leaves a `Cargo.toml` change out while including `Cargo.lock` gets its lockfile rewritten by the clippy hook: pre-commit stashes the manifest change that is not in the commit, cargo then re-resolves the lockfile without it, and the commit aborts with "files were modified by this hook". Commit a dependency edit and the `Cargo.lock` change it causes together.
+
 ## 2. Toolchain (mise)
 
 ### 2.1 mise pipx Tools Need `uv` Installed

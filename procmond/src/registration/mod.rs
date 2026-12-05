@@ -123,6 +123,23 @@ pub struct RegistrationStats {
     pub last_registration: Option<SystemTime>,
 }
 
+/// The health a heartbeat reports. A ledger that is not committing degrades a healthy collector.
+const fn heartbeat_status(health: &crate::monitor_collector::HealthCheckData) -> HealthStatus {
+    use crate::monitor_collector::CollectorState;
+    if !health.event_bus_connected {
+        return HealthStatus::Degraded;
+    }
+    match health.state {
+        CollectorState::Running | CollectorState::WaitingForAgent
+            if health.audit_ledger.is_some() =>
+        {
+            HealthStatus::Degraded
+        }
+        CollectorState::Running | CollectorState::WaitingForAgent => HealthStatus::Healthy,
+        CollectorState::ShuttingDown | CollectorState::Stopped => HealthStatus::Unhealthy,
+    }
+}
+
 impl RegistrationManager {
     /// Creates a new registration manager.
     ///
@@ -447,21 +464,7 @@ impl RegistrationManager {
         {
             Ok(Ok(health)) => {
                 let sub_status = health.operational_sub_status.clone();
-                let status = if health.event_bus_connected {
-                    match health.state {
-                        crate::monitor_collector::CollectorState::Running => HealthStatus::Healthy,
-                        crate::monitor_collector::CollectorState::WaitingForAgent => {
-                            HealthStatus::Healthy
-                        }
-                        crate::monitor_collector::CollectorState::ShuttingDown
-                        | crate::monitor_collector::CollectorState::Stopped => {
-                            HealthStatus::Unhealthy
-                        }
-                    }
-                } else {
-                    HealthStatus::Degraded
-                };
-                (status, sub_status)
+                (heartbeat_status(&health), sub_status)
             }
             Ok(Err(e)) => {
                 warn!(

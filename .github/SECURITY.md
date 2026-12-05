@@ -37,7 +37,7 @@ DaemonEye implements a **three-component security architecture** with strict pri
 - **SQL Injection Prevention**: AST validation with sqlparser, prepared statements only
 - **Credential Management**: Environment variables or OS keychain, never hardcode secrets
 - **Attack Surface Minimization**: No network listening, outbound-only connections
-- **Audit Trail**: Certificate Transparency-style audit ledger with BLAKE3 and Merkle trees
+- **Audit Trail**: RFC 6962 Merkle audit ledger over BLAKE3 with Ed25519-signed checkpoints (local evidence of alteration)
 
 ### Advanced Security Features (Enterprise Tier)
 
