@@ -125,7 +125,7 @@ Hierarchical configuration with clear precedence:
 - **alerts**: Generated alerts with execution context
 - **system_info**: System-level information records
 - **alert_deliveries**: Delivery tracking with retry information [Planned — not yet in storage.rs]
-- **audit_ledger**: Tamper-evident cryptographic chain [Planned — not yet in storage.rs]
+- **audit_ledger**: Tamper-evident Merkle chain in its own redb file, written by procmond (`procmond/src/audit_writer/`, `daemoneye-lib/src/audit/`) [Implemented]
 
 ### Access Patterns
 

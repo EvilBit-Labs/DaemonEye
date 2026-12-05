@@ -95,6 +95,7 @@ fn create_test_health_data(state: CollectorState, connected: bool) -> HealthChec
         collection_errors: 2,
         backpressure_events: 5,
         operational_sub_status,
+        audit_ledger: None,
     }
 }
 

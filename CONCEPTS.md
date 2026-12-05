@@ -36,7 +36,7 @@ The agent-managed redb database of collected telemetry — `processes.events` an
 
 ### Audit ledger
 
-The write-once, hash-chained record of what a privileged collector observed and did. procmond is its only writer; the agent and the operator CLI read it. That asymmetry is the point — a component that cannot write the chain cannot forge history in it, so the ledger stays trustworthy even if everything above it is compromised. Distinct from the Event store, which holds collected telemetry and which the agent does write.
+The write-once, hash-chained Merkle record of what procmond recorded and did: one batch entry per collection cycle (a root over that cycle's event hashes) and one entry per procmond action, with signed checkpoints. procmond is its only writer; any other process reads it through the read-only handle in the shared library (agent requests and CLI commands for that are planned, not built). Local evidence of alteration, not proof of integrity: someone with root who holds the signing key can rebuild it under the same key id; only a checkpoint kept off the host detects that, and only for the history it covers. Only broker-connected mode keeps one. A cycle whose ledger commit fails has no batch entry: collection continues, and the next entry written records how many commits were missed. A crash before a cycle's batch commits can leave that cycle with neither entry, when its WAL segment was already delivered and removed. That asymmetry is the point — a component that cannot write the chain cannot forge history in it, so compromising those components gives no way to write to the chain. Distinct from the Event store, which holds collected telemetry and which the agent does write.
 
 ### Time bucket
 

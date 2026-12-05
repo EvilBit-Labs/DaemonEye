@@ -703,69 +703,27 @@ pub struct Alert {
 }
 ```
 
-### Audit Ledger (Hash-chained)
+### Audit Ledger (Merkle, hash-chained)
 
-**Purpose**: Tamper-evident audit trail with cryptographic integrity using hash-chained log file.
+**Purpose**: Alter-evident record of what procmond recorded and did. Design record: [ADR-0016](../../adr/0016-the-ledger-commits-what-procmond-records.md).
 
-**Implementation**:
+**Implementation**: a redb database in its own file (default `/var/lib/daemoneye/audit.redb`), written only by procmond and opened read-only by everyone else. Each entry carries a sequence number, a millisecond UTC timestamp, its kind, a payload hash, the previous entry's hash and its own BLAKE3 hash. Entries are the leaves of an RFC 6962 Merkle tree whose frontier is persisted, so the writer holds `O(log n)` hashes.
 
-The audit ledger is implemented as a hash-chained log file, not a database table. Each entry contains a cryptographic hash of the previous entry, creating an immutable chain.
-
-**Hash Chain Implementation**:
-
-```rust,ignore
-pub struct AuditChain {
-    hasher: blake3::Hasher,
-    signer: Option<ed25519_dalek::Keypair>,
-    previous_hash: Option<blake3::Hash>,
-}
-
-impl AuditChain {
-    pub fn append_entry(&mut self, entry: &AuditEntry) -> Result<AuditRecord> {
-        let entry_data = serde_json::to_vec(entry)?;
-        let entry_hash = blake3::hash(&entry_data);
-
-        let record = AuditRecord {
-            sequence: self.next_sequence(),
-            timestamp: SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64,
-            actor: entry.actor.clone(),
-            action: entry.action.clone(),
-            payload_hash: entry_hash,
-            previous_hash: self.previous_hash,
-            entry_hash: self.compute_entry_hash(&entry_hash)?,
-            signature: self.sign_entry(&entry_hash)?,
-        };
-
-        self.previous_hash = Some(record.entry_hash);
-        Ok(record)
-    }
-
-    pub fn verify_chain(&self, records: &[AuditRecord]) -> Result<VerificationResult> {
-        // Verify hash chain integrity and signatures
-        for (i, record) in records.iter().enumerate() {
-            if i > 0 {
-                let prev_record = &records[i - 1];
-                if record.previous_hash != Some(prev_record.entry_hash) {
-                    return Err(VerificationError::ChainBroken(i));
-                }
-            }
-
-            // Verify entry hash
-            let computed_hash = self.compute_entry_hash(&record.payload_hash)?;
-            if record.entry_hash != computed_hash {
-                return Err(VerificationError::HashMismatch(i));
-            }
-
-            // Verify signature if present
-            if let Some(signature) = &record.signature {
-                self.verify_signature(&record.payload_hash, signature)?;
-            }
-        }
-
-        Ok(VerificationResult::Valid)
-    }
-}
+```mermaid
+flowchart LR
+    W[procmond WAL] -->|each cycle| B[Batch entry<br/>sequence range, count,<br/>Merkle root of event hashes]
+    A[procmond actions] --> E[Action entry]
+    B --> L[(Ledger file)]
+    E --> L
+    L -->|every 64 entries| C[Signed checkpoint]
+    L -->|read-only| R[Verify / prove / export]
 ```
+
+**What is committed**: one batch entry per collection cycle and one entry per procmond action (start, privileges detected, config update received, executable-hash drift, clean stop, signing key created or failed). Individual event rows are not stored; the batch root lets a set of event records be checked against the entry that committed them.
+
+**Scope**: only broker-connected (actor) mode keeps a ledger; standalone mode has no WAL to commit from and records nothing. A ledger that refuses to open or fails to commit never stops collection: health reports degraded and names the ledger.
+
+**Limit**: The ledger is local evidence of alteration, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently under the same key id. Only a checkpoint the operator kept off the host detects that, and only for the history it covers; a trusted key id detects only a ledger rebuilt under a different key or with signing off. Entries after the last checkpoint are not signed. Commercial tiers extend this foundation, are sold separately and are not in this repo.
 
 ## Security Architecture
 
