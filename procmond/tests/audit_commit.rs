@@ -106,9 +106,10 @@ async fn cycle_commits_one_batch_that_matches_the_wal() {
     // A cycle that published nothing commits nothing.
     audit.batch(CycleBatch::default()).await;
     assert_eq!(audit.degraded(), None);
+    let wal = connector.wal_entries().await.unwrap();
+    assert_eq!(audit.wal_retention_bound(), wal.last().unwrap().sequence);
     drop(audit);
 
-    let wal = connector.wal_entries().await.unwrap();
     let batches: Vec<Kind> = entries(&path)
         .into_iter()
         .map(|entry| entry.kind)
@@ -275,6 +276,7 @@ async fn refused_ledger_reports_degraded_and_does_not_stop_writes() {
             .unwrap()
             .starts_with("audit ledger refused")
     );
+    assert_eq!(audit.wal_retention_bound(), u64::MAX);
     assert_eq!(connector.wal_entries().await.unwrap().len(), 2);
 }
 

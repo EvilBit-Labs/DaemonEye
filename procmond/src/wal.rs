@@ -244,6 +244,10 @@ pub struct WriteAheadLog {
 
     /// Rotation trigger threshold (configurable, default 80MB)
     rotation_threshold: u64,
+    /// Highest sequence delivery has marked published.
+    published: Arc<AtomicU64>,
+    /// Last sequence the audit ledger committed; `u64::MAX` when no ledger bounds cleanup.
+    ledger_committed: Arc<AtomicU64>,
 }
 
 /// Internal state for the active WAL file, protected by a single mutex for atomic operations.
@@ -383,6 +387,8 @@ impl WriteAheadLog {
             current_file_sequence: Arc::new(AtomicU64::new(next_file_sequence)),
             file_state: Arc::new(Mutex::new(file_state)),
             rotation_threshold,
+            published: Arc::new(AtomicU64::new(0)),
+            ledger_committed: Arc::new(AtomicU64::new(u64::MAX)),
         })
     }
 
@@ -923,11 +929,33 @@ impl WriteAheadLog {
     /// # Errors
     ///
     /// Returns `WalError` if file scanning or deletion fails
-    #[allow(clippy::significant_drop_tightening)] // Held throughout: see below
     pub async fn mark_published(&self, up_to_sequence: u64) -> WalResult<()> {
+        self.published.fetch_max(up_to_sequence, Ordering::SeqCst);
+        self.remove_finished_files().await
+    }
+
+    /// Sets the last sequence the audit ledger committed, then removes the files that frees.
+    ///
+    /// Once set, a file is kept until the ledger is past it as well as delivery, so a crash
+    /// between the two leaves the events for start-up recovery. `u64::MAX` lifts the bound.
+    ///
+    /// # Errors
+    ///
+    /// Returns `WalError` if file scanning or deletion fails
+    pub async fn set_ledger_committed(&self, sequence: u64) -> WalResult<()> {
+        self.ledger_committed.store(sequence, Ordering::SeqCst);
+        self.remove_finished_files().await
+    }
+
+    #[allow(clippy::significant_drop_tightening)] // Held throughout: see below
+    async fn remove_finished_files(&self) -> WalResult<()> {
         // Rotation opens the next file before it moves the counter; holding the write lock
         // keeps cleanup from deleting that still-empty file in between.
         let _state = self.file_state.lock().await;
+        let up_to_sequence = self
+            .published
+            .load(Ordering::SeqCst)
+            .min(self.ledger_committed.load(Ordering::SeqCst));
         // Get current file sequence to avoid deleting the active file
         let current_file_seq = self.current_file_sequence.load(Ordering::SeqCst);
 
@@ -2276,6 +2304,37 @@ mod tests {
     }
 
     // ==================== Cleanup/Deletion Verification Tests ====================
+
+    #[tokio::test]
+    async fn delivered_files_are_kept_until_the_ledger_commits_them() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::with_rotation_threshold(temp_dir.path().to_path_buf(), 100)
+            .await
+            .expect("Failed to create WAL");
+        wal.set_ledger_committed(0).await.expect("Failed to set");
+
+        let mut last_seq = 0;
+        for i in 1..=20 {
+            last_seq = wal
+                .write(create_test_event(32_000 + i))
+                .await
+                .expect("Failed to write");
+        }
+        let written = wal.list_wal_files().await.expect("Failed to list").len();
+        assert!(written > 2, "Need multiple files for this test");
+
+        wal.mark_published(last_seq).await.expect("Failed to mark");
+        assert_eq!(
+            wal.replay_entries().await.expect("Failed to replay").len(),
+            20,
+            "delivered but uncommitted events must survive cleanup"
+        );
+
+        wal.set_ledger_committed(last_seq)
+            .await
+            .expect("Failed to set");
+        assert!(wal.list_wal_files().await.expect("Failed to list").len() < written);
+    }
 
     #[tokio::test]
     async fn test_mark_published_deletes_fully_published_files() {

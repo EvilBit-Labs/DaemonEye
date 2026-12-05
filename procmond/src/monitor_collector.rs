@@ -1086,6 +1086,11 @@ impl ProcmondMonitorCollector {
                 audit.action(action).await;
             }
             audit.batch(batch).await;
+            if let Some(connector) = self.event_bus_connector.as_ref() {
+                connector
+                    .set_ledger_committed(audit.wal_retention_bound())
+                    .await;
+            }
         }
 
         // Send process events to collector-core channel with backpressure handling
