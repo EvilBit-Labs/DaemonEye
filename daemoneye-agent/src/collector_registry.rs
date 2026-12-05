@@ -26,7 +26,7 @@ pub struct CollectorRegistry {
     records: RwLock<HashMap<String, CollectorRecord>>,
     default_heartbeat: Duration,
     /// Agent-side chain of refused registrations (R8). Kept behind a synchronous lock that is
-    /// never held across an `.await`; the `audit_ledger` table is procmond's to write.
+    /// never held across an `.await`; the audit ledger is procmond's to write.
     rejections: Mutex<RejectionLog>,
     /// Whether, and how, a registration is authenticated (R8, R10).
     admission: AdmissionPolicy,

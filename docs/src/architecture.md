@@ -88,7 +88,7 @@ graph TB
 
 - **Process Enumeration**: Cross-platform process data collection using sysinfo crate
 - **Executable Hashing**: SHA-256 hash computation for integrity verification
-- **Audit Logging**: BLAKE3 hash-chained audit ledger (Merkle inclusion proofs In Progress)
+- **Audit Logging**: BLAKE3 hash-chained audit ledger (RFC 6962 Merkle tree, Ed25519-signed checkpoints, offline inclusion proofs)
 - **EventBus Communication**: Publishes process events through the embedded daemoneye-eventbus broker hosted by daemoneye-agent
 
 **Security Boundaries**:
@@ -303,8 +303,10 @@ message DetectionResult {
 
 - **Purpose**: Tamper-evident audit trail using a BLAKE3 hash-chained ledger
 - **Access**: procmond write-only
-- **Features**: Per-entry BLAKE3 hash chaining with optional Ed25519 signatures
-- **Implementation**: rs-merkle scaffolding present; Merkle inclusion proofs are In Progress
+- **Features**: Per-entry BLAKE3 hash chaining, RFC 6962 Merkle tree, Ed25519-signed checkpoints, offline inclusion proofs
+- **Implementation**: `daemoneye-lib/src/audit/` (tree, entries, verification) and `procmond/src/audit_writer/` (the only writer); see [ADR-0016](../adr/0016-the-ledger-commits-what-procmond-records.md)
+- **Limit**: The ledger is local evidence of alteration, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently under the same key id. Only a checkpoint the operator kept off the host detects that, and only for the history it covers; a trusted key id detects only a ledger rebuilt under a different key or with signing off. Entries after the last checkpoint are not signed. Commercial tiers extend this foundation, are sold separately and are not in this repo.
+- **Scope**: only broker-connected (actor) mode keeps a ledger
 
 ## Security Architecture
 

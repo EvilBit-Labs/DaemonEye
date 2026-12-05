@@ -417,6 +417,7 @@ fn create_test_health_data(
         collection_errors: 0,
         backpressure_events: 0,
         operational_sub_status,
+        audit_ledger: None,
     }
 }
 
@@ -1247,4 +1248,15 @@ async fn test_waiting_for_agent_heartbeat_produces_healthy_idle_awaiting_begin()
         "Sub-status should be passed through to heartbeat message"
     );
     assert_eq!(heartbeat.collector_id, "procmond");
+}
+
+#[test]
+fn heartbeat_is_degraded_while_the_audit_ledger_is_not_committing() {
+    use crate::monitor_collector::CollectorState;
+    for state in [CollectorState::Running, CollectorState::WaitingForAgent] {
+        let mut health = create_test_health_data(state, true);
+        assert_eq!(super::heartbeat_status(&health), HealthStatus::Healthy);
+        health.audit_ledger = Some("audit ledger refused: locked".to_owned());
+        assert_eq!(super::heartbeat_status(&health), HealthStatus::Degraded);
+    }
 }

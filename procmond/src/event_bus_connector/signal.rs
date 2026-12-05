@@ -33,6 +33,16 @@ pub enum ProcessEventType {
 }
 
 impl ProcessEventType {
+    /// The event type the audit ledger hashes.
+    pub(crate) const fn audit_type(self) -> daemoneye_lib::audit::event_hash::EventType {
+        use daemoneye_lib::audit::event_hash::EventType;
+        match self {
+            Self::Start => EventType::Start,
+            Self::Stop => EventType::Stop,
+            Self::Modify => EventType::Modify,
+        }
+    }
+
     /// Get the topic string for this event type.
     pub(super) const fn topic(self) -> &'static str {
         match self {
@@ -59,7 +69,7 @@ impl ProcessEventType {
     /// match any known variant.  The caller must not silently substitute a
     /// default: a corrupted `"stop"` entry reclassified as `Start` would keep
     /// a terminated process alive in the tracking state.
-    pub(super) fn from_type_string(s: &str) -> Result<Self, EventBusConnectorError> {
+    pub(crate) fn from_type_string(s: &str) -> Result<Self, EventBusConnectorError> {
         match s {
             "start" => Ok(Self::Start),
             "stop" => Ok(Self::Stop),

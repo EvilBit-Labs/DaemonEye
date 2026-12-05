@@ -1,7 +1,7 @@
 //! Cryptographic utilities for audit trails and integrity verification.
 //!
-//! This module provides cryptographic functions for creating Certificate Transparency-style
-//! audit ledgers with Merkle tree structure for efficient verification and tamper detection.
+//! BLAKE3 hashing and the hash-chained audit entry encoding. The Merkle tree lives in
+//! [`crate::audit::merkle`].
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -106,32 +106,6 @@ impl AuditEntry {
         )
     }
 
-    /// Compute the legacy (v1) hash-input string for backward-compatible verification.
-    ///
-    /// The v1 format was a colon-delimited string using Unix epoch-seconds timestamps.
-    /// It is ambiguous when `actor` or `action` contain `:` but is retained here
-    /// solely to verify entries that were written before the v2 format was introduced.
-    // Used by verify_integrity for backward-compatible ledger verification.
-    #[allow(dead_code)]
-    fn compute_entry_hash_input_v1(
-        sequence: u64,
-        timestamp: &chrono::DateTime<chrono::Utc>,
-        actor: &str,
-        action: &str,
-        payload_hash: &str,
-        previous_hash: Option<&str>,
-    ) -> String {
-        format!(
-            "{}:{}:{}:{}:{}:{}",
-            sequence,
-            timestamp.timestamp(),
-            actor,
-            action,
-            payload_hash,
-            previous_hash.unwrap_or("")
-        )
-    }
-
     /// Create a new audit entry.
     pub fn new(
         sequence: u64,
@@ -162,111 +136,6 @@ impl AuditEntry {
             previous_hash,
             entry_hash,
         }
-    }
-}
-
-/// Certificate Transparency-style audit ledger for maintaining tamper-evident log integrity.
-///
-/// This structure provides Merkle tree-based verification with logarithmic proof sizes
-/// and support for efficient inclusion/exclusion proofs and periodic checkpoints.
-pub struct AuditLedger {
-    entries: Vec<AuditEntry>,
-    tree_size: usize,
-}
-
-impl AuditLedger {
-    /// Create a new audit ledger.
-    pub const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-            tree_size: 0,
-        }
-    }
-
-    /// Add an entry to the audit ledger with Merkle tree structure.
-    pub fn add_entry(&mut self, actor: String, action: String, payload: &[u8]) -> AuditEntry {
-        let sequence = u64::try_from(self.tree_size).unwrap_or(0);
-        let previous_hash = self.entries.last().map(|entry| entry.entry_hash.clone());
-
-        let entry = AuditEntry::new(sequence, actor, action, payload, previous_hash);
-        self.entries.push(entry.clone());
-        self.tree_size = self.tree_size.saturating_add(1);
-        entry
-    }
-
-    /// Generate inclusion proof for entry verification (placeholder for future Merkle tree implementation).
-    pub const fn generate_inclusion_proof(_index: usize) -> Vec<String> {
-        // TODO: Implement Merkle tree inclusion proof generation
-        // This would use rs-merkle crate for efficient proof generation
-        vec![]
-    }
-
-    /// Verify the integrity of the audit ledger.
-    ///
-    /// First attempts verification using the current v2 (length-prefixed) hash format.
-    /// If that fails, falls back to the legacy v1 (colon-delimited, epoch-seconds)
-    /// format so that ledgers written before the v2 format was introduced can still
-    /// be verified.
-    pub fn verify_integrity(&self) -> Result<(), CryptoError> {
-        for (i, entry) in self.entries.iter().enumerate() {
-            // Try current v2 format first.
-            let entry_data_v2 = AuditEntry::compute_entry_hash_input(
-                entry.sequence,
-                &entry.timestamp,
-                &entry.actor,
-                &entry.action,
-                &entry.payload_hash,
-                entry.previous_hash.as_deref(),
-            );
-            let expected_v2 = Blake3Hasher::hash_string(&entry_data_v2);
-
-            if entry.entry_hash != expected_v2 {
-                // Fall back to legacy v1 format before declaring a mismatch.
-                let entry_data_v1 = AuditEntry::compute_entry_hash_input_v1(
-                    entry.sequence,
-                    &entry.timestamp,
-                    &entry.actor,
-                    &entry.action,
-                    &entry.payload_hash,
-                    entry.previous_hash.as_deref(),
-                );
-                let expected_v1 = Blake3Hasher::hash_string(&entry_data_v1);
-                if entry.entry_hash != expected_v1 {
-                    return Err(CryptoError::Hash(format!("Hash mismatch at entry {i}")));
-                }
-            }
-
-            // Verify chain continuity
-            if i > 0 {
-                let prev_entry = self
-                    .entries
-                    .get(i.saturating_sub(1))
-                    .ok_or_else(|| CryptoError::Hash("Missing previous entry".to_owned()))?;
-                if entry.previous_hash != Some(prev_entry.entry_hash.clone()) {
-                    return Err(CryptoError::Hash(format!(
-                        "Chain discontinuity at entry {i}"
-                    )));
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Get all entries in the chain.
-    pub fn get_entries(&self) -> &[AuditEntry] {
-        &self.entries
-    }
-
-    /// Get the latest entry hash.
-    pub fn get_latest_hash(&self) -> Option<&String> {
-        self.entries.last().map(|entry| &entry.entry_hash)
-    }
-}
-
-impl Default for AuditLedger {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -334,30 +203,6 @@ mod tests {
     }
 
     #[test]
-    fn test_audit_ledger_integrity() {
-        let mut ledger = AuditLedger::new();
-
-        ledger.add_entry("actor1".to_owned(), "action1".to_owned(), b"payload1");
-        ledger.add_entry("actor2".to_owned(), "action2".to_owned(), b"payload2");
-
-        assert!(ledger.verify_integrity().is_ok());
-        assert_eq!(ledger.get_entries().len(), 2);
-    }
-
-    #[test]
-    fn test_audit_ledger_tamper_detection() {
-        let mut ledger = AuditLedger::new();
-        ledger.add_entry("actor1".to_owned(), "action1".to_owned(), b"payload1");
-
-        // Tamper with the entry
-        if let Some(entry) = ledger.entries.get_mut(0) {
-            entry.actor = "tampered".to_owned();
-        }
-
-        assert!(ledger.verify_integrity().is_err());
-    }
-
-    #[test]
     fn test_compute_entry_hash_input_uses_rfc3339() {
         // Use a fixed timestamp with nanosecond sub-second precision.
         let ts = chrono::DateTime::from_timestamp_nanos(1_700_000_000_123_456_789);
@@ -414,45 +259,5 @@ mod tests {
         let a = AuditEntry::compute_entry_hash_input(5, &ts, "actor", "action", "ph", None);
         let b = AuditEntry::compute_entry_hash_input(5, &ts, "actor", "action", "ph", None);
         assert_eq!(a, b);
-    }
-
-    #[test]
-    fn test_verify_integrity_accepts_legacy_v1_entries() {
-        // Build an entry whose hash was computed with the old v1 colon-delimited
-        // format so we can confirm backward-compatible verification still works.
-        let actor = "legacy-actor".to_owned();
-        let action = "legacy-action".to_owned();
-        let payload = b"legacy payload";
-        let payload_hash = Blake3Hasher::hash(payload);
-        let timestamp =
-            chrono::DateTime::from_timestamp(1_700_000_000, 0).expect("valid timestamp");
-
-        let v1_input = format!(
-            "{}:{}:{}:{}:{}:{}",
-            0_u64,
-            timestamp.timestamp(),
-            actor,
-            action,
-            payload_hash,
-            ""
-        );
-        let v1_hash = Blake3Hasher::hash_string(&v1_input);
-
-        let legacy_entry = AuditEntry {
-            sequence: 0,
-            timestamp,
-            actor,
-            action,
-            payload_hash,
-            previous_hash: None,
-            entry_hash: v1_hash,
-        };
-
-        let mut ledger = AuditLedger::new();
-        ledger.entries.push(legacy_entry);
-        assert!(
-            ledger.verify_integrity().is_ok(),
-            "legacy v1 entries must still pass integrity verification"
-        );
     }
 }

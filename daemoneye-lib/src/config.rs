@@ -55,6 +55,9 @@ pub struct Config {
     /// Detection rule-load configuration
     #[serde(default)]
     pub detection: DetectionConfig,
+    /// Audit ledger configuration
+    #[serde(default)]
+    pub audit: AuditConfig,
 }
 
 /// Application-specific configuration.
@@ -129,6 +132,30 @@ impl DatabaseConfig {
             &Self::PAGE_CACHE_MB_MIN,
             &Self::PAGE_CACHE_MB_MAX,
         )
+    }
+}
+
+/// Audit ledger configuration. The signing key sits beside the ledger file.
+///
+/// Both are opened by path, so keep their directory writable only by the account procmond runs
+/// as: anyone who can write there can replace either file.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AuditConfig {
+    /// Ledger file path
+    pub ledger_path: PathBuf,
+    /// Sign checkpoints with Ed25519. An existing key file is always used. A missing one is
+    /// created only for an empty ledger: with no key file and entries already in the ledger,
+    /// checkpoints stay unsigned.
+    pub signing_enabled: bool,
+}
+
+impl Default for AuditConfig {
+    fn default() -> Self {
+        Self {
+            ledger_path: PathBuf::from("/var/lib/daemoneye/audit.redb"),
+            signing_enabled: true,
+        }
     }
 }
 
@@ -1234,6 +1261,7 @@ impl Config {
         // --- Path traversal validation ---
 
         ConfigLoader::validate_path_no_traversal(&config.database.path, "database.path")?;
+        ConfigLoader::validate_path_no_traversal(&config.audit.ledger_path, "audit.ledger_path")?;
         ConfigLoader::validate_path_no_traversal(
             &config.broker.config_directory,
             "broker.config_directory",
@@ -2493,5 +2521,34 @@ enabled = true
         let mut config = Config::default();
         config.database.page_cache_mb = 0;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn audit_defaults_to_signing_on() {
+        assert!(Config::default().audit.signing_enabled);
+    }
+
+    #[test]
+    fn audit_section_round_trips_through_toml() {
+        let mut config = Config::default();
+        config.audit.signing_enabled = false;
+        config.audit.ledger_path = PathBuf::from("/srv/audit.redb");
+        let text = toml::to_string(&config).expect("serialise");
+        let back: Config = toml::from_str(&text).expect("parse");
+        assert_eq!(back.audit, config.audit);
+    }
+
+    #[test]
+    fn audit_section_absent_loads_defaults() {
+        let back: AuditConfig = toml::from_str("").expect("parse");
+        assert_eq!(back, AuditConfig::default());
+    }
+
+    #[test]
+    fn audit_ledger_path_traversal_is_rejected() {
+        let mut config = Config::default();
+        config.audit.ledger_path = PathBuf::from("/var/../audit.redb");
+        let msg = format!("{}", config.validate().expect_err("traversal"));
+        assert!(msg.contains("audit.ledger_path"), "{msg}");
     }
 }

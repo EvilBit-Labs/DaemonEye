@@ -79,6 +79,8 @@ datafusion = { workspace = true, optional = true }
 
 # Configuration management
 dirs = { workspace = true }
+# Audit checkpoint signatures
+ed25519-dalek = { workspace = true }
 figment = { workspace = true }
 
 # Futures utilities
@@ -87,6 +89,9 @@ futures-util = { workspace = true }
 
 # Optional: non-cryptographic fuzzy (ssdeep/CTPH) hashing for binary-change detection
 fuzzyhash = { workspace = true, optional = true }
+
+# OS RNG for the checkpoint signing seed
+getrandom = { workspace = true }
 
 # IPC communication
 interprocess = { workspace = true }
@@ -142,6 +147,8 @@ unidirs = { workspace = true }
 
 # UUID support
 uuid = { workspace = true }
+# Wipe the signing seed on drop
+zeroize = { workspace = true }
 
 [build-dependencies]
 prost-build = { workspace = true }

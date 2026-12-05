@@ -308,6 +308,7 @@ async fn test_health_check_succeeds_with_responsive_actor() {
                         collection_errors: 0,
                         backpressure_events: 0,
                         operational_sub_status: None,
+                        audit_ledger: None,
                     };
                     respond_to
                         .send(health_data)

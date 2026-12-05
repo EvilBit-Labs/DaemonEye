@@ -5,6 +5,7 @@
 //! collector-core `EventSource` trait.
 
 use crate::{
+    collector_audit::{CollectorAudit, CycleBatch, config_update, drift_action},
     event_bus_connector::{EventBusConnector, ProcessEventType},
     hash_pass::populate_hashes,
     lifecycle::{LifecycleTrackingConfig, ProcessLifecycleEvent, ProcessLifecycleTracker},
@@ -119,6 +120,8 @@ pub struct HealthCheckData {
     pub backpressure_events: u64,
     /// Operational sub-status (e.g., "idle-awaiting-begin" when waiting for agent).
     pub operational_sub_status: Option<String>,
+    /// Why the audit ledger is not committing; `None` when it is, or when there is none.
+    pub audit_ledger: Option<String>,
 }
 
 /// Channel capacity for actor messages.
@@ -375,6 +378,9 @@ pub struct ProcmondMonitorCollector {
     /// EventBusConnector for publishing events to the broker with WAL integration.
     event_bus_connector: Option<EventBusConnector>,
 
+    /// The audit ledger; `None` when this process keeps none.
+    audit: Option<CollectorAudit>,
+
     /// Shared executable-hash engine, cloned from the composition root.
     ///
     /// `None` means `--compute-hashes` is disabled; `Some` means the
@@ -472,6 +478,7 @@ impl ProcmondMonitorCollector {
             pending_interval: None,
             // Event Bus Integration
             event_bus_connector: None,
+            audit: None,
             hasher: None,
         })
     }
@@ -521,6 +528,11 @@ impl ProcmondMonitorCollector {
     /// Called when receiving buffer level updates from EventBusConnector.
     pub const fn set_buffer_level(&mut self, level_percent: u8) {
         self.buffer_level_percent = Some(level_percent);
+    }
+
+    /// Sets the audit ledger this collector records its cycles and actions in.
+    pub fn set_audit(&mut self, audit: CollectorAudit) {
+        self.audit = Some(audit);
     }
 
     /// Sets the EventBusConnector for publishing events to the broker.
@@ -643,6 +655,7 @@ impl ProcmondMonitorCollector {
             "Starting Procmond Monitor Collector actor"
         );
 
+        let mut clean_stop = true;
         let mut consecutive_failures = 0_u32;
         let mut collection_interval = interval(self.current_interval);
         // Skip first tick to avoid immediate collection
@@ -651,6 +664,11 @@ impl ProcmondMonitorCollector {
         loop {
             // Check for pending config update at cycle boundary
             if let Some(new_config) = self.pending_config.take() {
+                if let Some(audit) = self.audit.as_mut() {
+                    audit
+                        .action(config_update(&format!("{new_config:?}")))
+                        .await;
+                }
                 self.apply_config_update(new_config);
                 // Update interval if changed
                 let new_interval = self.config.base_config.collection_interval;
@@ -721,6 +739,7 @@ impl ProcmondMonitorCollector {
                                     "Too many consecutive failures, stopping collector"
                                 );
                                 self.state = CollectorState::Stopped;
+                                clean_stop = false;
 
                                 // If there's a pending shutdown response, send error
                                 // Ignore send result - receiver may have been dropped
@@ -755,6 +774,10 @@ impl ProcmondMonitorCollector {
             } else {
                 info!("EventBusConnector shutdown completed");
             }
+        }
+
+        if clean_stop && let Some(audit) = self.audit.as_mut() {
+            audit.stop().await;
         }
 
         info!("Procmond Monitor Collector actor stopped");
@@ -848,6 +871,7 @@ impl ProcmondMonitorCollector {
             collection_errors: self.stats.collection_errors.load(Ordering::Relaxed),
             backpressure_events: self.stats.backpressure_events.load(Ordering::Relaxed),
             operational_sub_status,
+            audit_ledger: self.audit.as_ref().and_then(CollectorAudit::degraded),
         }
     }
 
@@ -991,6 +1015,7 @@ impl ProcmondMonitorCollector {
         // Only processes with lifecycle events (start, stop, modify) get published
         use std::collections::HashMap;
         let mut pid_to_event_type: HashMap<u32, ProcessEventType> = HashMap::new();
+        let mut drift_actions = Vec::new();
         for lifecycle_event in &lifecycle_events {
             #[allow(clippy::pattern_type_mismatch)] // Matching on &enum variant is idiomatic
             match lifecycle_event {
@@ -1002,6 +1027,7 @@ impl ProcmondMonitorCollector {
                 }
                 ProcessLifecycleEvent::Modified { current, .. } => {
                     pid_to_event_type.insert(current.pid, ProcessEventType::Modify);
+                    drift_actions.extend(drift_action(lifecycle_event));
                 }
                 ProcessLifecycleEvent::Suspicious { process, .. } => {
                     // Suspicious events are also published as modifications
@@ -1013,6 +1039,7 @@ impl ProcmondMonitorCollector {
         // Publish process events via EventBusConnector if configured
         // Events go to events.process.start, events.process.stop, or events.process.modify
         // Only publish events that have a lifecycle change (skip unchanged processes)
+        let mut batch = CycleBatch::default();
         if let Some(ref mut connector) = self.event_bus_connector {
             // Update connection status
             self.event_bus_connected = connector.is_connected();
@@ -1021,25 +1048,44 @@ impl ProcmondMonitorCollector {
             for process_event in &process_events {
                 // Only publish if there's a corresponding lifecycle event
                 if let Some(&event_type) = pid_to_event_type.get(&process_event.pid) {
-                    match connector.publish(process_event.clone(), event_type).await {
-                        Ok(sequence) => {
-                            debug!(
-                                pid = process_event.pid,
-                                event_type = ?event_type,
-                                sequence = sequence,
-                                "Published process event to EventBus"
-                            );
+                    match connector
+                        .publish_hashed(process_event.clone(), event_type)
+                        .await
+                    {
+                        Ok(published) => {
+                            // In the WAL, so in the batch, whatever the hand-off did.
+                            batch.push(published.sequence, published.leaf);
+                            match published.delivery {
+                                Ok(()) => debug!(
+                                    pid = process_event.pid,
+                                    event_type = ?event_type,
+                                    sequence = published.sequence,
+                                    "Published process event to EventBus"
+                                ),
+                                Err(e) => warn!(
+                                    pid = process_event.pid,
+                                    error = %e,
+                                    "Failed to publish to EventBus (event kept in WAL)"
+                                ),
+                            }
                         }
                         Err(e) => {
                             warn!(
                                 pid = process_event.pid,
                                 error = %e,
-                                "Failed to publish to EventBus (event buffered)"
+                                "Failed to write event to WAL"
                             );
                         }
                     }
                 }
             }
+        }
+
+        if let Some(audit) = self.audit.as_mut() {
+            for action in drift_actions {
+                audit.action(action).await;
+            }
+            audit.batch(batch).await;
         }
 
         // Send process events to collector-core channel with backpressure handling
@@ -1849,6 +1895,7 @@ mod tests {
             collection_errors: 0,
             backpressure_events: 1,
             operational_sub_status: None,
+            audit_ledger: None,
         };
 
         let cloned = health_data.clone();
@@ -1871,6 +1918,7 @@ mod tests {
             collection_errors: 0,
             backpressure_events: 0,
             operational_sub_status: None,
+            audit_ledger: None,
         };
 
         let debug_str = format!("{health_data:?}");
@@ -2313,6 +2361,7 @@ mod tests {
                     collection_errors: 0,
                     backpressure_events: 1,
                     operational_sub_status: None,
+                    audit_ledger: None,
                 };
                 let send_result = respond_to.send(health_data);
                 assert!(send_result.is_ok(), "Oneshot send should succeed");
@@ -2393,6 +2442,7 @@ mod tests {
                     collection_errors: 0,
                     backpressure_events: 0,
                     operational_sub_status: None,
+                    audit_ledger: None,
                 };
                 let _ = respond_to.send(health_data);
             }
