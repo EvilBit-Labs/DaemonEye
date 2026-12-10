@@ -100,15 +100,18 @@ async fn cycle_commits_one_batch_that_matches_the_wal() {
     // No broker: every event is buffered, and must be in the batch all the same.
     let (mut connector, _wal_dir) = create_isolated_connector().await;
     let mut audit = started(&path);
+    // Nothing committed yet: the WAL holds everything.
+    assert_eq!(audit.wal_retention_bound(), 0);
 
     let batch = cycle(&mut connector, 100..105).await;
     audit.batch(batch).await;
     // A cycle that published nothing commits nothing.
     audit.batch(CycleBatch::default()).await;
     assert_eq!(audit.degraded(), None);
+    let wal = connector.wal_entries().await.unwrap();
+    assert_eq!(audit.wal_retention_bound(), wal.last().unwrap().sequence);
     drop(audit);
 
-    let wal = connector.wal_entries().await.unwrap();
     let batches: Vec<Kind> = entries(&path)
         .into_iter()
         .map(|entry| entry.kind)
@@ -185,6 +188,16 @@ async fn restart_commits_uncovered_wal_entries_as_one_recovered_batch() {
         .unwrap();
     let mut audit = started(&path);
     audit.recover(connector.wal_entries().await.unwrap()).await;
+    assert_eq!(
+        audit.wal_retention_bound(),
+        connector
+            .wal_entries()
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .sequence
+    );
     let next = cycle(&mut connector, 20..21).await;
     audit.batch(next).await;
     drop(audit);
@@ -275,6 +288,7 @@ async fn refused_ledger_reports_degraded_and_does_not_stop_writes() {
             .unwrap()
             .starts_with("audit ledger refused")
     );
+    assert_eq!(audit.wal_retention_bound(), u64::MAX);
     assert_eq!(connector.wal_entries().await.unwrap().len(), 2);
 }
 
