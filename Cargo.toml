@@ -80,7 +80,7 @@ dashmap = "6.2.1"
 # executor exposes only ALLOWED_SQL_FUNCTIONS, built from DaemonEye
 # implementations, so a DataFusion builtin must not be reachable by default.
 # Arrow is reached only through `datafusion::arrow`; there is no `arrow` line.
-datafusion = { version = "55.1.0", default-features = false, features = [
+datafusion = { version = "56.0.0", default-features = false, features = [
     "sql",
     "recursive_protection",
     "datetime_expressions",
