@@ -148,6 +148,16 @@ impl CollectorAudit {
         self.writer.as_ref().and_then(AuditWriter::last_wal_seq)
     }
 
+    /// The sequence the WAL must keep its files above. A ledger that is not committing holds
+    /// nothing back, so its failure cannot grow the WAL without limit.
+    #[must_use]
+    pub fn wal_retention_bound(&self) -> u64 {
+        if self.degraded().is_some() {
+            return u64::MAX;
+        }
+        self.last_wal_seq().unwrap_or(0)
+    }
+
     /// Why the ledger is not committing, or `None` when it is.
     #[must_use]
     pub fn degraded(&self) -> Option<String> {

@@ -27,7 +27,7 @@
 //! identifies it across all WAL files. Sequence numbers are persisted across restarts
 //! by scanning existing WAL files on startup. Sequence numbers enable:
 //! - Crash recovery with ordering guarantees
-//! - Cleanup tracking (mark events as published up to sequence N)
+//! - Cleanup tracking (a file goes once delivered and, where a ledger bounds it, committed)
 //! - Detection of lost events
 //!
 //! # Corruption Handling
@@ -35,6 +35,8 @@
 //! - **CRC32 Mismatch**: Entry is skipped with a warning log
 //! - **Deserialization Error**: Entry is skipped with a warning log
 //! - **Partial Write**: Detected during replay when reading truncated entries
+//! - **Quarantine**: A file holding such an entry is renamed with a `.quarantined` suffix
+//!   where cleanup would have removed it; a file replay cannot read is renamed at once
 //!
 //! # Examples
 //!
@@ -223,6 +225,8 @@ pub struct WalFileMetadata {
     pub max_sequence: u64,
     /// Number of valid entries in this file
     pub entry_count: u64,
+    /// The file holds an entry that is corrupt or cut short
+    pub damaged: bool,
 }
 
 /// Write-Ahead Log for event persistence and crash recovery.
@@ -244,6 +248,10 @@ pub struct WriteAheadLog {
 
     /// Rotation trigger threshold (configurable, default 80MB)
     rotation_threshold: u64,
+    /// Highest sequence delivery has marked published.
+    published: Arc<AtomicU64>,
+    /// Last sequence the audit ledger committed; `u64::MAX` when no ledger bounds cleanup.
+    ledger_committed: Arc<AtomicU64>,
 }
 
 /// Internal state for the active WAL file, protected by a single mutex for atomic operations.
@@ -256,6 +264,8 @@ struct WalFileState {
     min_sequence: u64,
     /// Maximum event sequence in current file (0 if empty)
     max_sequence: u64,
+    /// Cutoff and active file of the last complete cleanup; the same pair frees nothing new.
+    cleaned: Option<(u64, u64)>,
 }
 
 impl WriteAheadLog {
@@ -375,6 +385,7 @@ impl WriteAheadLog {
             size: file_size,
             min_sequence: min_seq,
             max_sequence: max_seq,
+            cleaned: None,
         };
 
         Ok(Self {
@@ -383,6 +394,8 @@ impl WriteAheadLog {
             current_file_sequence: Arc::new(AtomicU64::new(next_file_sequence)),
             file_state: Arc::new(Mutex::new(file_state)),
             rotation_threshold,
+            published: Arc::new(AtomicU64::new(0)),
+            ledger_committed: Arc::new(AtomicU64::new(u64::MAX)),
         })
     }
 
@@ -485,19 +498,24 @@ impl WriteAheadLog {
             // Read entry data - handle EOF/errors
             let entry_data = match Self::read_entry_data(&mut file, length).await {
                 Ok(data) => data,
-                Err(ReadResult::Eof) => break,
+                Err(ReadResult::Eof) => {
+                    metadata.damaged = true;
+                    break;
+                }
                 Err(ReadResult::Io(e)) => return Err(WalError::Io(e)),
             };
 
             // Try to deserialize and verify; update metadata if valid
-            if let Some(entry) = Self::deserialize_and_verify_entry(&entry_data) {
-                if first_entry {
-                    metadata.min_sequence = entry.sequence;
-                    first_entry = false;
-                }
-                metadata.max_sequence = entry.sequence;
-                metadata.entry_count = metadata.entry_count.saturating_add(1);
+            let Some(entry) = Self::deserialize_and_verify_entry(&entry_data) else {
+                metadata.damaged = true;
+                continue;
+            };
+            if first_entry {
+                metadata.min_sequence = entry.sequence;
+                first_entry = false;
             }
+            metadata.max_sequence = entry.sequence;
+            metadata.entry_count = metadata.entry_count.saturating_add(1);
         }
 
         Ok(metadata)
@@ -784,14 +802,18 @@ impl WriteAheadLog {
     ///
     /// # Errors
     ///
+    /// A file other than the active one that cannot be read is quarantined, so later cleanup
+    /// cannot remove events that were never replayed.
+    ///
     /// Returns `WalError` if directory scanning or fundamental I/O fails
     pub async fn replay_entries(&self) -> WalResult<Vec<WalEntry>> {
         let mut all_entries = Vec::new();
         let files = self.list_wal_files().await?;
+        let active = self.current_file_sequence.load(Ordering::SeqCst);
 
         debug!(file_count = files.len(), "Starting WAL entry replay");
 
-        for (_sequence, path) in files {
+        for (sequence, path) in files {
             match self.replay_file_entries(&path).await {
                 Ok(entries) => {
                     debug!(
@@ -803,6 +825,11 @@ impl WriteAheadLog {
                 }
                 Err(e) => {
                     warn!("Error replaying WAL file {path:?}: {e}");
+                    if u64::from(sequence) != active
+                        && let Err(error) = Self::quarantine_wal_file(&path).await
+                    {
+                        warn!(file = ?path, %error, "Failed to quarantine unreadable WAL file");
+                    }
                 }
             }
         }
@@ -906,11 +933,9 @@ impl WriteAheadLog {
         }
     }
 
-    /// Mark events as published up to a given sequence number.
-    ///
-    /// Scans each WAL file to determine its max event sequence and deletes only
-    /// files where all events have been published (max_sequence <= up_to_sequence).
-    /// The currently active file is never deleted, even if all its events are published.
+    /// Records delivery up to a sequence, then removes the files that frees: those whose every
+    /// event is at or below both this and the ledger bound (see
+    /// [`Self::set_ledger_committed`]). The active file is never removed.
     ///
     /// # Arguments
     ///
@@ -923,15 +948,41 @@ impl WriteAheadLog {
     /// # Errors
     ///
     /// Returns `WalError` if file scanning or deletion fails
-    #[allow(clippy::significant_drop_tightening)] // Held throughout: see below
     pub async fn mark_published(&self, up_to_sequence: u64) -> WalResult<()> {
+        self.published.fetch_max(up_to_sequence, Ordering::SeqCst);
+        self.remove_finished_files().await
+    }
+
+    /// Sets the last sequence the audit ledger committed, then removes the files that frees.
+    ///
+    /// Once set, a file is kept until the ledger is past it as well as delivery, so a crash
+    /// between the two leaves the events for start-up recovery. `u64::MAX` lifts the bound.
+    ///
+    /// # Errors
+    ///
+    /// Returns `WalError` if file scanning or deletion fails
+    pub async fn set_ledger_committed(&self, sequence: u64) -> WalResult<()> {
+        self.ledger_committed.store(sequence, Ordering::SeqCst);
+        self.remove_finished_files().await
+    }
+
+    #[allow(clippy::significant_drop_tightening)] // Held throughout: see below
+    async fn remove_finished_files(&self) -> WalResult<()> {
         // Rotation opens the next file before it moves the counter; holding the write lock
         // keeps cleanup from deleting that still-empty file in between.
-        let _state = self.file_state.lock().await;
+        let mut state = self.file_state.lock().await;
+        let up_to_sequence = self
+            .published
+            .load(Ordering::SeqCst)
+            .min(self.ledger_committed.load(Ordering::SeqCst));
         // Get current file sequence to avoid deleting the active file
         let current_file_seq = self.current_file_sequence.load(Ordering::SeqCst);
+        if state.cleaned == Some((up_to_sequence, current_file_seq)) {
+            return Ok(());
+        }
 
         let files = self.list_wal_files().await?;
+        let mut scanned_all = true;
 
         for (file_sequence, path) in files {
             // Never delete the current active file
@@ -943,30 +994,28 @@ impl WriteAheadLog {
             // Scan the file to get its event sequence range
             match Self::scan_file_metadata(&path).await {
                 Ok(metadata) => {
-                    // Only delete if ALL events in this file are published
-                    // (i.e., max_sequence <= up_to_sequence)
-                    if metadata.max_sequence > 0 && metadata.max_sequence <= up_to_sequence {
-                        self.delete_wal_file(file_sequence).await?;
+                    // Remove only when every event is at or below the cutoff.
+                    if metadata.max_sequence > up_to_sequence {
                         debug!(
                             file_sequence = file_sequence,
                             max_event_sequence = metadata.max_sequence,
                             up_to_sequence = up_to_sequence,
-                            "Deleted published WAL file"
+                            "Keeping WAL file with events above the cutoff"
                         );
-                    } else if metadata.max_sequence > up_to_sequence {
-                        debug!(
-                            file_sequence = file_sequence,
-                            max_event_sequence = metadata.max_sequence,
-                            up_to_sequence = up_to_sequence,
-                            "Keeping WAL file with unpublished events"
-                        );
+                    } else if metadata.damaged {
+                        Self::quarantine_wal_file(&path).await?;
                     } else {
-                        // Empty file (max_sequence == 0), safe to delete
                         self.delete_wal_file(file_sequence).await?;
-                        debug!(file_sequence = file_sequence, "Deleted empty WAL file");
+                        debug!(
+                            file_sequence = file_sequence,
+                            max_event_sequence = metadata.max_sequence,
+                            up_to_sequence = up_to_sequence,
+                            "Deleted finished or empty WAL file"
+                        );
                     }
                 }
                 Err(e) => {
+                    scanned_all = false;
                     warn!(
                         file_sequence = file_sequence,
                         error = %e,
@@ -976,6 +1025,18 @@ impl WriteAheadLog {
             }
         }
 
+        // A file that could not be scanned is tried again on the next call.
+        state.cleaned = scanned_all.then_some((up_to_sequence, current_file_seq));
+        Ok(())
+    }
+
+    /// Moves a file aside as `<name>.quarantined`, where replay and cleanup no longer see it.
+    // shortcut: quarantined files are never removed, add a size cap if they accumulate
+    async fn quarantine_wal_file(path: &Path) -> WalResult<()> {
+        let mut aside = path.as_os_str().to_owned();
+        aside.push(".quarantined");
+        fs::rename(path, &aside).await.map_err(WalError::Io)?;
+        warn!(file = ?aside, "Quarantined a damaged WAL file for inspection");
         Ok(())
     }
 
@@ -2276,6 +2337,125 @@ mod tests {
     }
 
     // ==================== Cleanup/Deletion Verification Tests ====================
+
+    #[tokio::test]
+    async fn rotated_file_is_freed_when_the_cutoff_has_not_moved() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::with_rotation_threshold(temp_dir.path().to_path_buf(), 100)
+            .await
+            .expect("Failed to create WAL");
+        wal.mark_published(1000).await.expect("Failed to mark");
+
+        for i in 1..=20 {
+            wal.write(create_test_event(33_000 + i))
+                .await
+                .expect("Failed to write");
+        }
+        assert!(wal.list_wal_files().await.expect("Failed to list").len() > 2);
+
+        wal.mark_published(1000).await.expect("Failed to mark");
+        assert_eq!(wal.list_wal_files().await.expect("Failed to list").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn damaged_file_is_quarantined_not_deleted() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::with_rotation_threshold(temp_dir.path().to_path_buf(), 100)
+            .await
+            .expect("Failed to create WAL");
+        for i in 1..=20 {
+            wal.write(create_test_event(34_000 + i))
+                .await
+                .expect("Failed to write");
+        }
+        let files = wal.list_wal_files().await.expect("Failed to list");
+        assert!(files.len() > 2, "Need multiple files for this test");
+        let damaged = files[0].1.clone();
+        std::fs::write(&damaged, b"not a wal entry").expect("Failed to corrupt file");
+
+        wal.mark_published(u64::MAX).await.expect("Failed to mark");
+
+        assert_eq!(wal.list_wal_files().await.expect("Failed to list").len(), 1);
+        let mut aside = damaged.into_os_string();
+        aside.push(".quarantined");
+        assert_eq!(
+            std::fs::read(aside).expect("quarantined file must exist"),
+            b"not a wal entry"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unreadable_file_is_quarantined_at_replay() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::with_rotation_threshold(temp_dir.path().to_path_buf(), 100)
+            .await
+            .expect("Failed to create WAL");
+        for i in 1..=20 {
+            wal.write(create_test_event(35_000 + i))
+                .await
+                .expect("Failed to write");
+        }
+        let files = wal.list_wal_files().await.expect("Failed to list");
+        let unreadable = files[0].1.clone();
+        // A directory in the file's place fails to read whoever runs the test.
+        std::fs::remove_file(&unreadable).expect("Failed to remove file");
+        std::fs::create_dir_all(&unreadable).expect("Failed to create dir");
+
+        wal.replay_entries().await.expect("Failed to replay");
+
+        assert_eq!(
+            wal.list_wal_files().await.expect("Failed to list").len(),
+            files.len() - 1
+        );
+        let mut aside = unreadable.into_os_string();
+        aside.push(".quarantined");
+        assert!(std::path::Path::new(&aside).exists());
+    }
+
+    #[tokio::test]
+    async fn delivered_files_are_kept_until_the_ledger_commits_them() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::with_rotation_threshold(temp_dir.path().to_path_buf(), 100)
+            .await
+            .expect("Failed to create WAL");
+        wal.set_ledger_committed(0).await.expect("Failed to set");
+
+        let mut last_seq = 0;
+        for i in 1..=20 {
+            last_seq = wal
+                .write(create_test_event(32_000 + i))
+                .await
+                .expect("Failed to write");
+        }
+        let written = wal.list_wal_files().await.expect("Failed to list").len();
+        assert!(written > 2, "Need multiple files for this test");
+
+        wal.mark_published(last_seq).await.expect("Failed to mark");
+        assert_eq!(
+            wal.replay_entries().await.expect("Failed to replay").len(),
+            20,
+            "delivered but uncommitted events must survive cleanup"
+        );
+
+        let mid = last_seq.saturating_sub(10);
+        wal.set_ledger_committed(mid).await.expect("Failed to set");
+        let kept: Vec<u64> = wal
+            .replay_entries()
+            .await
+            .expect("Failed to replay")
+            .iter()
+            .map(|entry| entry.sequence)
+            .collect();
+        assert!(kept.len() < 20, "files at or below the bound must go");
+        assert!((mid + 1..=last_seq).all(|seq| kept.contains(&seq)));
+
+        // The bound a failing ledger sets: nothing is held back.
+        wal.set_ledger_committed(u64::MAX)
+            .await
+            .expect("Failed to set");
+        assert_eq!(wal.list_wal_files().await.expect("Failed to list").len(), 1);
+    }
 
     #[tokio::test]
     async fn test_mark_published_deletes_fully_published_files() {
