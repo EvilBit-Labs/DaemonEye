@@ -1095,7 +1095,12 @@ impl ProcmondMonitorCollector {
             }
         }
 
+        let quarantined = self
+            .event_bus_connector
+            .as_ref()
+            .map_or(0, EventBusConnector::take_quarantined_wal_files);
         if let Some(audit) = self.audit.as_mut() {
+            audit.wal_files_quarantined(quarantined).await;
             for action in drift_actions {
                 audit.action(action).await;
             }

@@ -582,6 +582,11 @@ impl EventBusConnector {
         }
     }
 
+    /// WAL files quarantined since the last call; see [`WriteAheadLog::take_quarantined`].
+    pub fn take_quarantined_wal_files(&self) -> u64 {
+        self.wal.take_quarantined()
+    }
+
     /// Every entry the WAL still holds, in sequence order.
     ///
     /// # Errors
@@ -637,7 +642,8 @@ impl EventBusConnector {
     ///
     /// Sanitizes each argument individually to preserve argument boundaries
     /// (e.g., quoted args and paths with spaces). Flags like `--password` or
-    /// `--token` cause the *next* argument to be redacted. Also redacts
+    /// `--token` cause the *next* argument to be redacted, and `--flag=value`
+    /// keeps the flag and redacts the value. Also redacts
     /// executable paths pointing to sensitive directories.
     fn sanitize_event(mut event: ProcessEvent) -> ProcessEvent {
         if !event.command_line.is_empty() {
@@ -650,6 +656,10 @@ impl EventBusConnector {
                 } else if crate::security::is_sensitive_flag(arg) {
                     sanitized_args.push(arg.clone());
                     redact_next = true;
+                } else if let Some((flag, _value)) = arg.split_once('=')
+                    && crate::security::is_sensitive_flag(flag)
+                {
+                    sanitized_args.push(format!("{flag}=[REDACTED]"));
                 } else {
                     sanitized_args.push(arg.clone());
                 }

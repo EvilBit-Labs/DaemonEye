@@ -36,7 +36,8 @@
 //! - **Deserialization Error**: Entry is skipped with a warning log
 //! - **Partial Write**: Detected during replay when reading truncated entries
 //! - **Quarantine**: A file holding such an entry is renamed with a `.quarantined` suffix
-//!   where cleanup would have removed it; a file replay cannot read is renamed at once
+//!   where cleanup would have removed it; a file replay cannot read is renamed at once.
+//!   The newest eight are kept, and the audit ledger records a gap for each one
 //!
 //! # Examples
 //!
@@ -70,6 +71,9 @@ use tokio::fs;
 use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
 use tracing::{debug, info, warn};
+
+/// Most quarantined files kept; the oldest beyond this are deleted.
+const MAX_QUARANTINED_FILES: usize = 8;
 
 /// WAL-specific error types.
 #[derive(Debug, Error)]
@@ -252,6 +256,8 @@ pub struct WriteAheadLog {
     published: Arc<AtomicU64>,
     /// Last sequence the audit ledger committed; `u64::MAX` when no ledger bounds cleanup.
     ledger_committed: Arc<AtomicU64>,
+    /// Files quarantined since [`Self::take_quarantined`] last ran.
+    quarantined: Arc<AtomicU64>,
 }
 
 /// Internal state for the active WAL file, protected by a single mutex for atomic operations.
@@ -396,6 +402,7 @@ impl WriteAheadLog {
             rotation_threshold,
             published: Arc::new(AtomicU64::new(0)),
             ledger_committed: Arc::new(AtomicU64::new(u64::MAX)),
+            quarantined: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -826,7 +833,7 @@ impl WriteAheadLog {
                 Err(e) => {
                     warn!("Error replaying WAL file {path:?}: {e}");
                     if u64::from(sequence) != active
-                        && let Err(error) = Self::quarantine_wal_file(&path).await
+                        && let Err(error) = self.quarantine_wal_file(&path).await
                     {
                         warn!(file = ?path, %error, "Failed to quarantine unreadable WAL file");
                     }
@@ -1003,7 +1010,7 @@ impl WriteAheadLog {
                             "Keeping WAL file with events above the cutoff"
                         );
                     } else if metadata.damaged {
-                        Self::quarantine_wal_file(&path).await?;
+                        self.quarantine_wal_file(&path).await?;
                     } else {
                         self.delete_wal_file(file_sequence).await?;
                         debug!(
@@ -1031,12 +1038,40 @@ impl WriteAheadLog {
     }
 
     /// Moves a file aside as `<name>.quarantined`, where replay and cleanup no longer see it.
-    // shortcut: quarantined files are never removed, add a size cap if they accumulate
-    async fn quarantine_wal_file(path: &Path) -> WalResult<()> {
+    async fn quarantine_wal_file(&self, path: &Path) -> WalResult<()> {
         let mut aside = path.as_os_str().to_owned();
         aside.push(".quarantined");
         fs::rename(path, &aside).await.map_err(WalError::Io)?;
+        self.quarantined.fetch_add(1, Ordering::SeqCst);
         warn!(file = ?aside, "Quarantined a damaged WAL file for inspection");
+        if let Err(error) = self.prune_quarantined().await {
+            warn!(%error, "Failed to prune old quarantined WAL files");
+        }
+        Ok(())
+    }
+
+    /// Files quarantined since the last call, for the audit ledger to record as a gap.
+    pub fn take_quarantined(&self) -> u64 {
+        self.quarantined.swap(0, Ordering::SeqCst)
+    }
+
+    /// Deletes the oldest quarantined files beyond [`MAX_QUARANTINED_FILES`].
+    async fn prune_quarantined(&self) -> WalResult<()> {
+        let mut kept = Vec::new();
+        let mut dir = fs::read_dir(&self.wal_dir).await.map_err(WalError::Io)?;
+        while let Some(entry) = dir.next_entry().await.map_err(WalError::Io)? {
+            let path = entry.path();
+            if path.extension().is_some_and(|ext| ext == "quarantined") {
+                kept.push(path);
+            }
+        }
+        // shortcut: name order is age order only while file sequences fit five digits
+        kept.sort();
+        let excess = kept.len().saturating_sub(MAX_QUARANTINED_FILES);
+        for path in kept.iter().take(excess) {
+            fs::remove_file(path).await.map_err(WalError::Io)?;
+            warn!(file = ?path, "Deleted the oldest quarantined WAL file to stay under the cap");
+        }
         Ok(())
     }
 
@@ -2382,6 +2417,29 @@ mod tests {
             std::fs::read(aside).expect("quarantined file must exist"),
             b"not a wal entry"
         );
+        assert_eq!(wal.take_quarantined(), 1);
+        assert_eq!(wal.take_quarantined(), 0);
+    }
+
+    #[tokio::test]
+    async fn quarantined_files_beyond_the_cap_are_deleted_oldest_first() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::new(temp_dir.path().to_path_buf())
+            .await
+            .expect("Failed to create WAL");
+        let name = |n: usize| {
+            temp_dir
+                .path()
+                .join(format!("procmond-{n:05}.wal.quarantined"))
+        };
+        for n in 0..MAX_QUARANTINED_FILES + 2 {
+            std::fs::write(name(n), b"x").expect("Failed to write");
+        }
+
+        wal.prune_quarantined().await.expect("Failed to prune");
+
+        assert!(!name(0).exists() && !name(1).exists());
+        assert!((2..MAX_QUARANTINED_FILES + 2).all(|n| name(n).exists()));
     }
 
     #[cfg(unix)]

@@ -1390,3 +1390,20 @@ async fn test_client_id_is_unique() {
     assert!(connector1.client_id.starts_with("procmond-"));
     assert!(connector2.client_id.starts_with("procmond-"));
 }
+
+#[test]
+fn a_secret_passed_as_flag_equals_value_is_redacted() {
+    let mut event = create_test_event(1);
+    event.command_line = vec![
+        "app".to_owned(),
+        "--password=hunter2".to_owned(),
+        "--mode=fast".to_owned(),
+    ];
+
+    let sanitized = EventBusConnector::sanitize_event(event);
+
+    assert_eq!(
+        sanitized.command_line,
+        ["app", "--password=[REDACTED]", "--mode=fast"]
+    );
+}

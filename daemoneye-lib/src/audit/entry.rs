@@ -105,6 +105,8 @@ pub enum Action {
 pub enum GapReason {
     CommitFailed,
     LedgerUnavailable,
+    /// A WAL file was set aside unread; `missed` counts files, not commits.
+    WalFileQuarantined,
 }
 
 /// What an entry records.
@@ -123,7 +125,7 @@ pub enum Kind {
         recovered: bool,
     },
     Action(Action),
-    /// Commits that were never made.
+    /// Commits that were never made, or WAL files whose events no batch covers.
     Gap {
         missed: u64,
         reason: GapReason,
@@ -203,6 +205,7 @@ impl Kind {
                 buf.push(match reason {
                     GapReason::CommitFailed => 1,
                     GapReason::LedgerUnavailable => 2,
+                    GapReason::WalFileQuarantined => 3,
                 });
             }
         }

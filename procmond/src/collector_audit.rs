@@ -1,6 +1,6 @@
 //! The collector's side of the audit ledger: what it records, and when.
 
-use daemoneye_lib::audit::entry::{Action, Privileges};
+use daemoneye_lib::audit::entry::{Action, GapReason, Privileges};
 use daemoneye_lib::audit::event_hash::EventType;
 use daemoneye_lib::audit::merkle::{Frontier, Hash};
 use tracing::{error, warn};
@@ -216,6 +216,17 @@ impl CollectorAudit {
             .collect();
         self.append_batch(CycleBatch::of_wal_entries(uncovered), true)
             .await;
+    }
+
+    /// Records WAL files that were quarantined; their unread events are in no batch.
+    pub async fn wal_files_quarantined(&mut self, files: u64) {
+        if files == 0 {
+            return;
+        }
+        self.write("gap", move |writer| {
+            writer.append_gap(files, GapReason::WalFileQuarantined)
+        })
+        .await;
     }
 
     async fn append_batch(&mut self, batch: CycleBatch, recovered: bool) {

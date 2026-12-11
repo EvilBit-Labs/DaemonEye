@@ -302,6 +302,26 @@ fn injected_failures_are_counted_then_a_gap_entry_precedes_the_next_append() {
 }
 
 #[test]
+fn an_explicit_gap_is_committed_with_its_reason() {
+    let dir = TempDir::new().unwrap();
+    let path = ledger_path(&dir);
+    let mut writer = AuditWriter::open(&path, false);
+    let before = entries(&path).len();
+
+    writer.append_gap(2, GapReason::WalFileQuarantined).unwrap();
+
+    let all = entries(&path);
+    assert_eq!(all.len(), before + 1);
+    assert_eq!(
+        all[before].kind,
+        Kind::Gap {
+            missed: 2,
+            reason: GapReason::WalFileQuarantined
+        }
+    );
+}
+
+#[test]
 fn deleted_key_on_non_empty_ledger_records_failure_and_signs_unsigned() {
     let dir = TempDir::new().unwrap();
     let path = ledger_path(&dir);
