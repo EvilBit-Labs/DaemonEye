@@ -587,13 +587,23 @@ impl EventBusConnector {
         self.wal.take_quarantined()
     }
 
-    /// Every entry the WAL still holds, in sequence order.
+    /// Every entry the WAL still holds, in sequence order, sanitised as delivery sanitises it.
+    ///
+    /// An entry written before a sanitiser rule existed still holds what that rule hides. Replay
+    /// and ledger recovery both read through here, so the agent receives what the ledger hashes.
     ///
     /// # Errors
     ///
     /// Returns an error if a WAL file cannot be read.
     pub async fn wal_entries(&self) -> EventBusConnectorResult<Vec<crate::wal::WalEntry>> {
-        Ok(self.wal.replay_entries().await?)
+        let entries = self.wal.replay_entries().await?;
+        Ok(entries
+            .into_iter()
+            .map(|mut entry| {
+                entry.event = Self::sanitize_event(entry.event);
+                entry
+            })
+            .collect())
     }
 
     /// Attempt to publish an event to the broker, buffering on failure.
@@ -751,7 +761,7 @@ impl EventBusConnector {
         info!("Starting WAL replay");
 
         // Use replay_entries to get full entries with sequences and event types
-        let entries = self.wal.replay_entries().await?;
+        let entries = self.wal_entries().await?;
         let total = entries.len();
 
         if total == 0 {
@@ -786,8 +796,7 @@ impl EventBusConnector {
                 },
             };
             let topic = event_type.topic();
-            // An entry written before a sanitiser rule existed still holds what that rule hides.
-            let event = Self::sanitize_event(entry.event);
+            let event = entry.event;
 
             if self.connected {
                 match self.publish_to_broker(&event, topic, entry.sequence).await {

@@ -1430,6 +1430,7 @@ async fn a_replayed_entry_written_unsanitised_is_redacted() {
 
     connector.replay_wal().await.expect("Failed to replay");
 
+    let recovered = connector.wal_entries().await.expect("Failed to read");
     let buffered = connector
         .buffer
         .front()
@@ -1438,4 +1439,6 @@ async fn a_replayed_entry_written_unsanitised_is_redacted() {
         buffered.event.command_line,
         ["app", "--password=[REDACTED]"]
     );
+    // Ledger recovery hashes the same form the agent receives.
+    assert_eq!(recovered[0].event.command_line, buffered.event.command_line);
 }

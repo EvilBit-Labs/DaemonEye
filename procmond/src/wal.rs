@@ -485,7 +485,7 @@ impl WriteAheadLog {
         // one would let a later quarantine overwrite the file already set aside.
         let next_file_sequence = if max_quarantined >= max_file_sequence {
             current_file_metadata = None;
-            max_quarantined.saturating_add(1)
+            max_quarantined.saturating_add(1).min(u64::from(u32::MAX))
         } else {
             max_file_sequence
         };
@@ -1056,6 +1056,13 @@ impl WriteAheadLog {
     async fn quarantine_wal_file(&self, path: &Path) -> WalResult<()> {
         let mut aside = path.as_os_str().to_owned();
         aside.push(".quarantined");
+        // A file already set aside under this name is evidence; never rename over it.
+        if fs::try_exists(&aside).await.map_err(WalError::Io)? {
+            return Err(WalError::Io(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "a quarantined file of this name already exists",
+            )));
+        }
         fs::rename(path, &aside).await.map_err(WalError::Io)?;
         // shortcut: the count is in memory only, persist it if a crash before the next drain matters
         self.quarantined.fetch_add(1, Ordering::SeqCst);
@@ -2481,6 +2488,26 @@ mod tests {
             .expect("Failed to create WAL");
 
         assert_eq!(wal.current_file_sequence.load(Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test]
+    async fn quarantine_never_overwrites_a_file_already_set_aside() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        let wal = WriteAheadLog::new(temp_dir.path().to_path_buf())
+            .await
+            .expect("Failed to create WAL");
+        let live = temp_dir.path().join("procmond-00007.wal");
+        let aside = temp_dir.path().join("procmond-00007.wal.quarantined");
+        std::fs::write(&live, b"new").expect("Failed to write");
+        std::fs::write(&aside, b"old").expect("Failed to write");
+
+        wal.quarantine_wal_file(&live)
+            .await
+            .expect_err("an existing quarantined file must not be replaced");
+
+        assert_eq!(std::fs::read(&aside).expect("Failed to read"), b"old");
+        assert_eq!(std::fs::read(&live).expect("Failed to read"), b"new");
+        assert_eq!(wal.take_quarantined(), 0);
     }
 
     #[cfg(unix)]
