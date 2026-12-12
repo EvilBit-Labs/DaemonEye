@@ -83,7 +83,9 @@ repos:
       hooks:
           - id: cargo-audit
             name: cargo-audit
-            entry: cargo audit
+            # Its advisory-db fetch writes to whatever GIT_INDEX_FILE names, which
+            # during a commit is this repository's index.
+            entry: env -u GIT_INDEX_FILE cargo audit
             language: system
             types: [ cargo, cargo-lock ]
             pass_filenames: false

@@ -582,6 +582,11 @@ impl EventBusConnector {
         }
     }
 
+    /// WAL files quarantined since the last call; see [`WriteAheadLog::take_quarantined`].
+    pub fn take_quarantined_wal_files(&self) -> u64 {
+        self.wal.take_quarantined()
+    }
+
     /// Every entry the WAL still holds, in sequence order.
     ///
     /// # Errors
@@ -637,7 +642,8 @@ impl EventBusConnector {
     ///
     /// Sanitizes each argument individually to preserve argument boundaries
     /// (e.g., quoted args and paths with spaces). Flags like `--password` or
-    /// `--token` cause the *next* argument to be redacted. Also redacts
+    /// `--token` cause the *next* argument to be redacted, and the same flags
+    /// given as `--flag=value` keep the flag and lose the value. Also redacts
     /// executable paths pointing to sensitive directories.
     fn sanitize_event(mut event: ProcessEvent) -> ProcessEvent {
         if !event.command_line.is_empty() {
@@ -650,6 +656,10 @@ impl EventBusConnector {
                 } else if crate::security::is_sensitive_flag(arg) {
                     sanitized_args.push(arg.clone());
                     redact_next = true;
+                } else if let Some((flag, _value)) = arg.split_once('=')
+                    && crate::security::is_sensitive_flag(flag)
+                {
+                    sanitized_args.push(format!("{flag}=[REDACTED]"));
                 } else {
                     sanitized_args.push(arg.clone());
                 }
@@ -776,12 +786,11 @@ impl EventBusConnector {
                 },
             };
             let topic = event_type.topic();
+            // An entry written before a sanitiser rule existed still holds what that rule hides.
+            let event = Self::sanitize_event(entry.event);
 
             if self.connected {
-                match self
-                    .publish_to_broker(&entry.event, topic, entry.sequence)
-                    .await
-                {
+                match self.publish_to_broker(&event, topic, entry.sequence).await {
                     Ok(()) => {
                         replayed = replayed.saturating_add(1);
                         // Track the actual WAL sequence for proper cleanup
@@ -796,7 +805,7 @@ impl EventBusConnector {
                         self.connected = false;
                         // Buffer this event and remaining ones
                         let buffered_event =
-                            BufferedEvent::new(entry.sequence, entry.event, topic.to_owned());
+                            BufferedEvent::new(entry.sequence, event, topic.to_owned());
                         if self.add_to_buffer(buffered_event).is_err() {
                             warn!("Buffer full during WAL replay, some events may be lost");
                         }
@@ -805,8 +814,7 @@ impl EventBusConnector {
                 }
             } else {
                 // Lost connection during replay - buffer remaining events
-                let buffered_event =
-                    BufferedEvent::new(entry.sequence, entry.event, topic.to_owned());
+                let buffered_event = BufferedEvent::new(entry.sequence, event, topic.to_owned());
                 if self.add_to_buffer(buffered_event).is_err() {
                     warn!("Buffer full during WAL replay, some events may be lost");
                     break;

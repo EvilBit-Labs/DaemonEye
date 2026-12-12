@@ -86,7 +86,8 @@ yanked = "deny"
 # Allow unmaintained crates from workspace but with explicit exceptions
 unmaintained = "workspace"
 
-# Accepted advisories are listed here and in SECURITY.md ("Accepted Risks").
+# Accepted advisories that `cargo deny` flags are listed here; SECURITY.md
+# ("Accepted Risks") lists every one.
 # Each needs a reason naming what would let the entry be removed.
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no patched release, and arrow/datafusion require it; remove once chrono is maintained again or arrow drops it and the workspace migrates to jiff/time" },

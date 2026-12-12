@@ -1390,3 +1390,52 @@ async fn test_client_id_is_unique() {
     assert!(connector1.client_id.starts_with("procmond-"));
     assert!(connector2.client_id.starts_with("procmond-"));
 }
+
+#[test]
+fn a_secret_passed_as_flag_equals_value_is_redacted() {
+    let mut event = create_test_event(1);
+    event.command_line = vec![
+        "app".to_owned(),
+        "--password=hunter2".to_owned(),
+        "--mode=fast".to_owned(),
+        "--token=a=b".to_owned(),
+    ];
+
+    let sanitized = EventBusConnector::sanitize_event(event);
+
+    assert_eq!(
+        sanitized.command_line,
+        [
+            "app",
+            "--password=[REDACTED]",
+            "--mode=fast",
+            "--token=[REDACTED]"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_replayed_entry_written_unsanitised_is_redacted() {
+    let temp_dir = TempDir::new().expect("Failed to create temp dir");
+    let mut connector = EventBusConnector::new(temp_dir.path().to_path_buf())
+        .await
+        .expect("Failed to create connector");
+    let mut event = create_test_event(1);
+    event.command_line = vec!["app".to_owned(), "--password=hunter2".to_owned()];
+    connector
+        .wal
+        .write_with_type(event, "start".to_owned())
+        .await
+        .expect("Failed to write");
+
+    connector.replay_wal().await.expect("Failed to replay");
+
+    let buffered = connector
+        .buffer
+        .front()
+        .expect("replay must buffer offline");
+    assert_eq!(
+        buffered.event.command_line,
+        ["app", "--password=[REDACTED]"]
+    );
+}

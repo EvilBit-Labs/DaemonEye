@@ -110,11 +110,13 @@ We work under coordinated disclosure: report privately first, give us reasonable
 
 ## Accepted Risks (Dependencies)
 
-| Advisory          | Crate    | Why it is accepted                                                                                               | Removal condition                                                               |
-| ----------------- | -------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| RUSTSEC-2026-0543 | `chrono` | Unmaintained notice with no patched release. Arrow and DataFusion require `chrono`, so it cannot be dropped yet. | `chrono` is maintained again, or Arrow drops it and the workspace moves off it. |
+| Advisory          | Crate       | Why it is accepted                                                                                                            | Removal condition                                                               |
+| ----------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| RUSTSEC-2026-0543 | `chrono`    | Unmaintained notice with no patched release. Arrow and DataFusion require `chrono`, so it cannot be dropped yet.              | `chrono` is maintained again, or Arrow drops it and the workspace moves off it. |
+| RUSTSEC-2026-0555 | `chrono-tz` | Unmaintained notice with no patched release. Arrow and DataFusion require it; the workspace does not use it directly.         | Arrow and DataFusion drop `chrono-tz`, or it is maintained again.               |
+| RUSTSEC-2026-0542 | `humantime` | Unmaintained notice with no patched release. DataFusion's `object_store` requires it; the workspace does not use it directly. | `object_store` drops `humantime`, or it is maintained again.                    |
 
-Tracked in [#375](https://github.com/EvilBit-Labs/DaemonEye/issues/375). The ignore entry lives in `deny.toml`. `cargo audit` reports this notice as a warning and needs no entry in `audit.toml`.
+The `chrono` notice is tracked in [#375](https://github.com/EvilBit-Labs/DaemonEye/issues/375), and its ignore entry lives in `deny.toml`. `cargo deny` does not flag the other two. `cargo audit` reports all three as warnings and needs no entry in `audit.toml`.
 
 ### Advisory Resolution History
 

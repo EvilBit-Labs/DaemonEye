@@ -171,6 +171,11 @@ impl AuditWriter {
         self.append(Kind::Action(action), None)
     }
 
+    /// Commit a gap: `missed` things of the kind `reason` names were never recorded.
+    pub fn append_gap(&mut self, missed: u64, reason: GapReason) -> Result<(), AppendError> {
+        self.append(Kind::Gap { missed, reason }, None)
+    }
+
     /// Write a checkpoint at the current tree size unless one already exists there.
     pub fn checkpoint_now(&mut self) -> Result<(), AppendError> {
         let live = match self.mode {
