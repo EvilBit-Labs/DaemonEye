@@ -530,6 +530,17 @@ impl ProcmondMonitorCollector {
         self.buffer_level_percent = Some(level_percent);
     }
 
+    /// Writes the WAL files quarantined since the last call to the ledger as a gap.
+    async fn record_quarantined_wal_files(&mut self) {
+        if let (Some(audit), Some(connector)) =
+            (self.audit.as_mut(), self.event_bus_connector.as_ref())
+        {
+            audit
+                .wal_files_quarantined(connector.take_quarantined_wal_files())
+                .await;
+        }
+    }
+
     /// Tells the WAL how far the ledger has committed, so it keeps what the ledger lacks.
     async fn hold_wal_to_ledger(&self) {
         if let (Some(audit), Some(connector)) =
@@ -787,8 +798,12 @@ impl ProcmondMonitorCollector {
             }
         }
 
-        if clean_stop && let Some(audit) = self.audit.as_mut() {
-            audit.stop().await;
+        if clean_stop {
+            // The shutdown flush and the last cleanup can quarantine after the last cycle's drain.
+            self.record_quarantined_wal_files().await;
+            if let Some(audit) = self.audit.as_mut() {
+                audit.stop().await;
+            }
         }
 
         info!("Procmond Monitor Collector actor stopped");
@@ -1095,12 +1110,8 @@ impl ProcmondMonitorCollector {
             }
         }
 
+        self.record_quarantined_wal_files().await;
         if let Some(audit) = self.audit.as_mut() {
-            let quarantined = self
-                .event_bus_connector
-                .as_ref()
-                .map_or(0, EventBusConnector::take_quarantined_wal_files);
-            audit.wal_files_quarantined(quarantined).await;
             for action in drift_actions {
                 audit.action(action).await;
             }

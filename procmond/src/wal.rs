@@ -37,7 +37,8 @@
 //! - **Partial Write**: Detected during replay when reading truncated entries
 //! - **Quarantine**: A file holding such an entry is renamed with a `.quarantined` suffix
 //!   where cleanup would have removed it; a file replay cannot read is renamed at once.
-//!   The newest eight are kept, and the audit ledger records a gap entry counting them
+//!   The newest eight are kept, and the audit ledger records a gap entry counting them unless
+//!   procmond stops before the count is written
 //!
 //! # Examples
 //!
@@ -394,7 +395,7 @@ impl WriteAheadLog {
             cleaned: None,
         };
 
-        Ok(Self {
+        let wal = Self {
             wal_dir,
             current_event_sequence: Arc::new(AtomicU64::new(initial_event_sequence)),
             current_file_sequence: Arc::new(AtomicU64::new(next_file_sequence)),
@@ -403,7 +404,12 @@ impl WriteAheadLog {
             published: Arc::new(AtomicU64::new(0)),
             ledger_committed: Arc::new(AtomicU64::new(u64::MAX)),
             quarantined: Arc::new(AtomicU64::new(0)),
-        })
+        };
+        // Files quarantined before the cap existed are pruned without waiting for a new one.
+        if let Err(error) = wal.prune_quarantined().await {
+            warn!(%error, "Failed to prune old quarantined WAL files");
+        }
+        Ok(wal)
     }
 
     /// Raises the next event sequence to at least `min_next`, so a sequence the audit ledger
@@ -1071,14 +1077,21 @@ impl WriteAheadLog {
         let mut dir = fs::read_dir(&self.wal_dir).await.map_err(WalError::Io)?;
         while let Some(entry) = dir.next_entry().await.map_err(WalError::Io)? {
             let path = entry.path();
-            if path.extension().is_some_and(|ext| ext == "quarantined") {
-                kept.push(path);
+            // A directory cannot be removed as a file and would stop every later prune.
+            let is_dir = entry.file_type().await.map_err(WalError::Io)?.is_dir();
+            let parsed = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_suffix(".quarantined"))
+                .and_then(Self::parse_wal_filename);
+            if !is_dir && let Some(sequence) = parsed {
+                kept.push((sequence, path));
             }
         }
-        // shortcut: name order is age order only while file sequences fit five digits
         kept.sort();
         let excess = kept.len().saturating_sub(MAX_QUARANTINED_FILES);
-        for path in kept.iter().take(excess) {
+        for oldest in kept.iter().take(excess) {
+            let path = &oldest.1;
             fs::remove_file(path).await.map_err(WalError::Io)?;
             warn!(file = ?path, "Deleted the oldest quarantined WAL file to stay under the cap");
         }
@@ -2437,11 +2450,14 @@ mod tests {
         let wal = WriteAheadLog::new(temp_dir.path().to_path_buf())
             .await
             .expect("Failed to create WAL");
+        // Numbers that straddle six digits, where name order and age order differ.
         let name = |n: usize| {
             temp_dir
                 .path()
-                .join(format!("procmond-{n:05}.wal.quarantined"))
+                .join(format!("procmond-{:05}.wal.quarantined", 99_995 + n))
         };
+        std::fs::create_dir_all(temp_dir.path().join("procmond-00001.wal.quarantined"))
+            .expect("Failed to create dir");
         for n in 0..MAX_QUARANTINED_FILES + 2 {
             std::fs::write(name(n), b"x").expect("Failed to write");
         }

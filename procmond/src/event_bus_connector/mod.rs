@@ -786,12 +786,11 @@ impl EventBusConnector {
                 },
             };
             let topic = event_type.topic();
+            // An entry written before a sanitiser rule existed still holds what that rule hides.
+            let event = Self::sanitize_event(entry.event);
 
             if self.connected {
-                match self
-                    .publish_to_broker(&entry.event, topic, entry.sequence)
-                    .await
-                {
+                match self.publish_to_broker(&event, topic, entry.sequence).await {
                     Ok(()) => {
                         replayed = replayed.saturating_add(1);
                         // Track the actual WAL sequence for proper cleanup
@@ -806,7 +805,7 @@ impl EventBusConnector {
                         self.connected = false;
                         // Buffer this event and remaining ones
                         let buffered_event =
-                            BufferedEvent::new(entry.sequence, entry.event, topic.to_owned());
+                            BufferedEvent::new(entry.sequence, event, topic.to_owned());
                         if self.add_to_buffer(buffered_event).is_err() {
                             warn!("Buffer full during WAL replay, some events may be lost");
                         }
@@ -815,8 +814,7 @@ impl EventBusConnector {
                 }
             } else {
                 // Lost connection during replay - buffer remaining events
-                let buffered_event =
-                    BufferedEvent::new(entry.sequence, entry.event, topic.to_owned());
+                let buffered_event = BufferedEvent::new(entry.sequence, event, topic.to_owned());
                 if self.add_to_buffer(buffered_event).is_err() {
                     warn!("Buffer full during WAL replay, some events may be lost");
                     break;
