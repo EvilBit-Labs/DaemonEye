@@ -642,8 +642,8 @@ impl EventBusConnector {
     ///
     /// Sanitizes each argument individually to preserve argument boundaries
     /// (e.g., quoted args and paths with spaces). Flags like `--password` or
-    /// `--token` cause the *next* argument to be redacted, and `--flag=value`
-    /// keeps the flag and redacts the value. Also redacts
+    /// `--token` cause the *next* argument to be redacted, and the same flags
+    /// given as `--flag=value` keep the flag and lose the value. Also redacts
     /// executable paths pointing to sensitive directories.
     fn sanitize_event(mut event: ProcessEvent) -> ProcessEvent {
         if !event.command_line.is_empty() {

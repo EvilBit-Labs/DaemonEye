@@ -100,12 +100,12 @@ pub enum Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[allow(
     clippy::exhaustive_enums,
-    reason = "closed set: a new variant needs a new version, and every match must decide"
+    reason = "closed set: existing tags never change, and every match must decide"
 )]
 pub enum GapReason {
     CommitFailed,
     LedgerUnavailable,
-    /// A WAL file was set aside unread; `missed` counts files, not commits.
+    /// WAL files were set aside and may hold events no batch covers; `missed` counts files.
     WalFileQuarantined,
 }
 
@@ -125,7 +125,7 @@ pub enum Kind {
         recovered: bool,
     },
     Action(Action),
-    /// Commits that were never made, or WAL files whose events no batch covers.
+    /// Commits that were never made, or WAL files set aside.
     Gap {
         missed: u64,
         reason: GapReason,

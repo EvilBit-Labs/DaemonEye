@@ -37,7 +37,7 @@
 //! - **Partial Write**: Detected during replay when reading truncated entries
 //! - **Quarantine**: A file holding such an entry is renamed with a `.quarantined` suffix
 //!   where cleanup would have removed it; a file replay cannot read is renamed at once.
-//!   The newest eight are kept, and the audit ledger records a gap for each one
+//!   The newest eight are kept, and the audit ledger records a gap entry counting them
 //!
 //! # Examples
 //!
@@ -418,6 +418,7 @@ impl WriteAheadLog {
     /// Returns (next_file_sequence, highest_event_sequence, current_file_metadata)
     async fn scan_wal_state(wal_dir: &Path) -> WalResult<(u64, u64, Option<WalFileMetadata>)> {
         let mut max_file_sequence = 0_u64;
+        let mut max_quarantined = 0_u64;
         let mut highest_event_sequence = 0_u64;
         let mut current_file_metadata = None;
 
@@ -426,11 +427,17 @@ impl WriteAheadLog {
                 let mut files = Vec::new();
                 while let Ok(Some(entry)) = dir.next_entry().await {
                     let path = entry.path();
-                    if let Some(filename) = path.file_name().and_then(|n| n.to_str())
-                        && let Some(sequence) = Self::parse_wal_filename(filename)
-                    {
-                        files.push((sequence, path));
+                    let Some(filename) = path.file_name().and_then(|n| n.to_str()) else {
+                        continue;
+                    };
+                    if let Some(sequence) = Self::parse_wal_filename(filename) {
                         max_file_sequence = max_file_sequence.max(u64::from(sequence));
+                        files.push((sequence, path));
+                    } else if let Some(sequence) = filename
+                        .strip_suffix(".quarantined")
+                        .and_then(Self::parse_wal_filename)
+                    {
+                        max_quarantined = max_quarantined.max(u64::from(sequence));
                     }
                 }
 
@@ -468,11 +475,13 @@ impl WriteAheadLog {
             }
         }
 
-        // Next file sequence: if we have files, continue with the highest; if empty, start at 1
-        let next_file_sequence = if max_file_sequence > 0 {
-            max_file_sequence
+        // Continue with the highest file, or start past the highest quarantined number: reusing
+        // one would let a later quarantine overwrite the file already set aside.
+        let next_file_sequence = if max_quarantined >= max_file_sequence {
+            current_file_metadata = None;
+            max_quarantined.saturating_add(1)
         } else {
-            1
+            max_file_sequence
         };
 
         Ok((
@@ -1042,6 +1051,7 @@ impl WriteAheadLog {
         let mut aside = path.as_os_str().to_owned();
         aside.push(".quarantined");
         fs::rename(path, &aside).await.map_err(WalError::Io)?;
+        // shortcut: the count is in memory only, persist it if a crash before the next drain matters
         self.quarantined.fetch_add(1, Ordering::SeqCst);
         warn!(file = ?aside, "Quarantined a damaged WAL file for inspection");
         if let Err(error) = self.prune_quarantined().await {
@@ -2435,11 +2445,26 @@ mod tests {
         for n in 0..MAX_QUARANTINED_FILES + 2 {
             std::fs::write(name(n), b"x").expect("Failed to write");
         }
+        let live = wal.list_wal_files().await.expect("Failed to list");
 
         wal.prune_quarantined().await.expect("Failed to prune");
 
+        assert_eq!(wal.list_wal_files().await.expect("Failed to list"), live);
         assert!(!name(0).exists() && !name(1).exists());
         assert!((2..MAX_QUARANTINED_FILES + 2).all(|n| name(n).exists()));
+    }
+
+    #[tokio::test]
+    async fn a_quarantined_file_number_is_not_reused() {
+        let temp_dir = TempDir::new().expect("Failed to create temp dir");
+        std::fs::write(temp_dir.path().join("procmond-00003.wal.quarantined"), b"x")
+            .expect("Failed to write");
+
+        let wal = WriteAheadLog::new(temp_dir.path().to_path_buf())
+            .await
+            .expect("Failed to create WAL");
+
+        assert_eq!(wal.current_file_sequence.load(Ordering::SeqCst), 4);
     }
 
     #[cfg(unix)]
@@ -2469,6 +2494,7 @@ mod tests {
         let mut aside = unreadable.into_os_string();
         aside.push(".quarantined");
         assert!(std::path::Path::new(&aside).exists());
+        assert_eq!(wal.take_quarantined(), 1);
     }
 
     #[tokio::test]

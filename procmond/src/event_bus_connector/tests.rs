@@ -1398,12 +1398,18 @@ fn a_secret_passed_as_flag_equals_value_is_redacted() {
         "app".to_owned(),
         "--password=hunter2".to_owned(),
         "--mode=fast".to_owned(),
+        "--token=a=b".to_owned(),
     ];
 
     let sanitized = EventBusConnector::sanitize_event(event);
 
     assert_eq!(
         sanitized.command_line,
-        ["app", "--password=[REDACTED]", "--mode=fast"]
+        [
+            "app",
+            "--password=[REDACTED]",
+            "--mode=fast",
+            "--token=[REDACTED]"
+        ]
     );
 }
