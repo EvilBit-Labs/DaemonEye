@@ -67,8 +67,8 @@ use index::{
 use ingest::IngestRecord;
 use mrc::MrcMap;
 use redb::{
-    Database, MultimapTable, ReadTransaction, ReadableDatabase, ReadableTable,
-    ReadableTableMetadata, Table, TableDefinition, TableHandle,
+    Database, MultimapTable, ReadTransaction, ReadableDatabase, ReadableMultimapTable as _,
+    ReadableTable, ReadableTableMetadata, Table, TableDefinition, TableHandle,
 };
 use serde::{Deserialize, Serialize};
 use std::{

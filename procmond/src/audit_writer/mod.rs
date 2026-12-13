@@ -20,7 +20,7 @@ use daemoneye_lib::audit::entry::{Action, Entry, EntryError, GapReason, Kind};
 use daemoneye_lib::audit::merkle::{Frontier, Hash};
 use daemoneye_lib::audit::signing::{CheckpointSigner, SigningMode};
 use daemoneye_lib::audit::tables::{AUDIT_CHECKPOINTS, AUDIT_FRONTIER, AUDIT_LEDGER, AUDIT_META};
-use redb::{Database, ReadableDatabase as _};
+use redb::{Database, ReadableDatabase as _, ReadableTable as _};
 use thiserror::Error;
 
 pub use open::RefuseReason;

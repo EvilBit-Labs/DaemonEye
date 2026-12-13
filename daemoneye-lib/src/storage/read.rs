@@ -15,7 +15,10 @@ use super::index::{
     exe_index_name, hash_index_def, name_index_name, pid_index_name, ppid_index_name, u32_index_def,
 };
 use super::{EventStore, StorageError, bucket_def, collect_bucket_ids};
-use redb::{MultimapTableDefinition, ReadOnlyTable, ReadableDatabase};
+use redb::{
+    MultimapTableDefinition, ReadOnlyTable, ReadableDatabase, ReadableMultimapTable as _,
+    ReadableTable as _,
+};
 use std::ops::Bound;
 
 /// A primary key `(ts_ms, seq)` paired with its decoded row.
