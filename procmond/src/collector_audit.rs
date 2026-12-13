@@ -1,6 +1,6 @@
 //! The collector's side of the audit ledger: what it records, and when.
 
-use daemoneye_lib::audit::entry::{Action, Privileges};
+use daemoneye_lib::audit::entry::{Action, GapReason, Privileges};
 use daemoneye_lib::audit::event_hash::EventType;
 use daemoneye_lib::audit::merkle::{Frontier, Hash};
 use tracing::{error, warn};
@@ -178,6 +178,7 @@ impl CollectorAudit {
             + 'static,
     {
         let Some(mut writer) = self.writer.take() else {
+            error!(what, "Audit ledger writer is gone; this was not recorded");
             return;
         };
         let joined = tokio::task::spawn_blocking(move || {
@@ -216,6 +217,17 @@ impl CollectorAudit {
             .collect();
         self.append_batch(CycleBatch::of_wal_entries(uncovered), true)
             .await;
+    }
+
+    /// Records WAL files that were quarantined; they may hold events no batch covers.
+    pub async fn wal_files_quarantined(&mut self, files: u64) {
+        if files == 0 {
+            return;
+        }
+        self.write("gap", move |writer| {
+            writer.append_gap(files, GapReason::WalFileQuarantined)
+        })
+        .await;
     }
 
     async fn append_batch(&mut self, batch: CycleBatch, recovered: bool) {
@@ -347,5 +359,20 @@ mod tests {
 
         audit.action(config_update("b")).await;
         assert_eq!(audit.degraded(), None);
+    }
+
+    #[tokio::test]
+    async fn quarantined_files_write_one_gap_and_none_write_nothing() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let writer = AuditWriter::open(&dir.path().join("audit.redb"), false);
+        let mut audit = CollectorAudit::start(writer, Vec::new());
+        let root = |a: &CollectorAudit| a.writer.as_ref().unwrap().root();
+        let before = root(&audit);
+
+        audit.wal_files_quarantined(0).await;
+        assert_eq!(root(&audit), before);
+
+        audit.wal_files_quarantined(2).await;
+        assert_ne!(root(&audit), before);
     }
 }
