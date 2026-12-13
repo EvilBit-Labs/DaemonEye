@@ -680,3 +680,30 @@ fn check_table_factor(table_factor: &TableFactor) -> Result<(), SqlRejection> {
 const fn unsupported_from(construct: &'static str) -> SqlRejection {
     SqlRejection::UnsupportedFromItem { construct }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use sqlparser::ast::Ident;
+
+    /// The generic dialect parses neither form, so only the syntax tree reaches these arms.
+    #[test]
+    fn glob_and_unpivot_expr_are_refused() {
+        let name = || Expr::Identifier(Ident::new("name"));
+        let glob = Expr::BinaryOp {
+            left: Box::new(name()),
+            op: BinaryOperator::Glob,
+            right: Box::new(name()),
+        };
+        assert_eq!(regex_operator(&glob), Some("GLOB"));
+
+        let unpivot = TableFactor::UnpivotExpr {
+            expression: name(),
+            value_alias: Ident::new("v"),
+            attribute_alias: None,
+        };
+        assert!(check_table_factor(&unpivot).is_err());
+    }
+}
