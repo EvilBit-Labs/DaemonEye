@@ -542,3 +542,22 @@ fn regex_operators_outside_regexp_are_refused_naming_the_operator() {
     accept("SELECT pid FROM processes WHERE name RLIKE '^b'");
     accept("SELECT pid FROM processes WHERE regexp(name, '^b')");
 }
+
+/// Forms `sqlparser` 0.64 newly parses are refused at load rather than loading by default.
+#[test]
+fn newly_parsed_in_table_and_is_json_are_refused_at_load() {
+    for (sql, construct) in [
+        ("SELECT pid FROM processes WHERE pid IN scans", "IN <table>"),
+        (
+            "SELECT pid FROM processes WHERE pid IN generate_series(1, 3)",
+            "IN <table>",
+        ),
+        ("SELECT pid FROM processes WHERE name IS JSON", "IS JSON"),
+    ] {
+        let rejection = reject(sql);
+        assert!(
+            matches!(rejection, SqlRejection::FunctionNotAllowed { ref function, .. } if function == construct),
+            "{sql} must be refused naming {construct}, got {rejection:?}"
+        );
+    }
+}

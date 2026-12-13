@@ -16,8 +16,8 @@ use crate::detection::allowlist::is_allowed_sql_function;
 use crate::detection::rejection::{SqlPosition, SqlRejection};
 use crate::detection_bounds::SQL_PARSER_RECURSION_LIMIT;
 use sqlparser::ast::{
-    BinaryOperator, CastKind, Expr, GroupByExpr, Query, Select, SetExpr, Spanned as _, Statement,
-    TableFactor, Visit as _, Visitor,
+    BinaryOperator, CastKind, Expr, GroupByExpr, InTarget, Query, Select, SetExpr, Spanned as _,
+    Statement, TableFactor, Visit as _, Visitor,
 };
 use sqlparser::dialect::GenericDialect;
 use sqlparser::parser::{Parser, ParserError};
@@ -237,6 +237,7 @@ const fn regex_operator(expr: &Expr) -> Option<&'static str> {
             BinaryOperator::PGRegexIMatch => Some("~*"),
             BinaryOperator::PGRegexNotMatch => Some("!~"),
             BinaryOperator::PGRegexNotIMatch => Some("!~*"),
+            BinaryOperator::Glob => Some("GLOB"),
             BinaryOperator::Plus
             | BinaryOperator::Minus
             | BinaryOperator::Multiply
@@ -299,6 +300,8 @@ const fn regex_operator(expr: &Expr) -> Option<&'static str> {
             | BinaryOperator::QuestionDoublePipe
             | BinaryOperator::At
             | BinaryOperator::TildeEq
+            | BinaryOperator::Is
+            | BinaryOperator::IsNot
             | BinaryOperator::Assignment => None,
         },
         Expr::SimilarTo { .. } => Some("SIMILAR TO"),
@@ -318,10 +321,9 @@ const fn regex_operator(expr: &Expr) -> Option<&'static str> {
         | Expr::IsNotUnknown(_)
         | Expr::IsDistinctFrom(..)
         | Expr::IsNotDistinctFrom(..)
+        | Expr::IsJson { .. }
         | Expr::IsNormalized { .. }
-        | Expr::InList { .. }
-        | Expr::InSubquery { .. }
-        | Expr::InUnnest { .. }
+        | Expr::In { .. }
         | Expr::Between { .. }
         | Expr::Like { .. }
         | Expr::ILike { .. }
@@ -393,6 +395,14 @@ const fn function_construct(expr: &Expr) -> Option<&'static str> {
         Expr::Map(_) => Some("MAP"),
         Expr::Array(_) => Some("ARRAY"),
         Expr::Lambda(_) => Some("a lambda"),
+        Expr::IsJson { .. } => Some("IS JSON"),
+        // `IN name(args)` is a table-valued call with no `Function` node, and `IN name` reads a
+        // table outside `FROM`.
+        Expr::In {
+            target: InTarget::Table { .. },
+            ..
+        } => Some("IN <table>"),
+        Expr::In { global: true, .. } => Some("GLOBAL IN"),
         // Casts have their own gate; the rest are references, literals, operators, or subqueries
         // the depth gate counts.
         Expr::Cast { .. }
@@ -413,9 +423,7 @@ const fn function_construct(expr: &Expr) -> Option<&'static str> {
         | Expr::IsDistinctFrom(..)
         | Expr::IsNotDistinctFrom(..)
         | Expr::IsNormalized { .. }
-        | Expr::InList { .. }
-        | Expr::InSubquery { .. }
-        | Expr::InUnnest { .. }
+        | Expr::In { .. }
         | Expr::Between { .. }
         | Expr::BinaryOp { .. }
         | Expr::Like { .. }
@@ -665,7 +673,9 @@ fn check_table_factor(table_factor: &TableFactor) -> Result<(), SqlRejection> {
         TableFactor::JsonTable { .. } => Err(unsupported_from("JSON_TABLE")),
         TableFactor::OpenJsonTable { .. } => Err(unsupported_from("OPENJSON")),
         TableFactor::Pivot { .. } => Err(unsupported_from("PIVOT")),
-        TableFactor::Unpivot { .. } => Err(unsupported_from("UNPIVOT")),
+        TableFactor::Unpivot { .. } | TableFactor::UnpivotExpr { .. } => {
+            Err(unsupported_from("UNPIVOT"))
+        }
         TableFactor::MatchRecognize { .. } => Err(unsupported_from("MATCH_RECOGNIZE")),
         TableFactor::XmlTable { .. } => Err(unsupported_from("XMLTABLE")),
         TableFactor::SemanticView { .. } => Err(unsupported_from("SEMANTIC_VIEW")),

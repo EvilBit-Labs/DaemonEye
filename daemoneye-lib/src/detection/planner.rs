@@ -18,8 +18,9 @@
 use std::collections::BTreeSet;
 
 use sqlparser::ast::{
-    BinaryOperator, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, ObjectName,
-    Select, SelectItem, SetExpr, Statement, TableFactor, Value, Visit, Visitor, visit_expressions,
+    BinaryOperator, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArguments, InTarget,
+    ObjectName, Select, SelectItem, SetExpr, Statement, TableFactor, Value, Visit, Visitor,
+    visit_expressions,
 };
 use std::ops::ControlFlow;
 
@@ -394,10 +395,11 @@ fn predicate_shape(conjunct: &Expr) -> Option<(String, PredicateOp, Vec<&Expr>)>
             ref pattern,
             regexp: true,
         } => Some((identifier_name(expr)?, PredicateOp::Regexp, vec![pattern])),
-        Expr::InList {
+        Expr::In {
             ref expr,
-            ref list,
+            target: InTarget::List(ref list),
             negated: false,
+            global: false,
         } => Some((
             identifier_name(expr)?,
             PredicateOp::In,
@@ -604,7 +606,12 @@ fn has_subquery(statement: &Statement) -> bool {
     visit_expressions(statement, |expr| {
         if matches!(
             *expr,
-            Expr::Subquery(_) | Expr::InSubquery { .. } | Expr::Exists { .. }
+            Expr::Subquery(_)
+                | Expr::In {
+                    target: InTarget::Subquery(_),
+                    ..
+                }
+                | Expr::Exists { .. }
         ) {
             return ControlFlow::Break(());
         }
