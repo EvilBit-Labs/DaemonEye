@@ -448,6 +448,9 @@ pub async fn main() -> anyhow::Result<()> {
             Ok(entries) => audit.recover(entries).await,
             Err(e) => error!(error = %e, "Audit recovery could not read the WAL"),
         }
+        audit
+            .wal_files_quarantined(collector_event_bus.take_quarantined_wal_files())
+            .await;
         collector_event_bus
             .set_ledger_committed(audit.wal_retention_bound())
             .await;
