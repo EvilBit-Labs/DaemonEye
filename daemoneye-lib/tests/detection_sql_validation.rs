@@ -542,3 +542,14 @@ fn regex_operators_outside_regexp_are_refused_naming_the_operator() {
     accept("SELECT pid FROM processes WHERE name RLIKE '^b'");
     accept("SELECT pid FROM processes WHERE regexp(name, '^b')");
 }
+
+/// `IS JSON`, which `sqlparser` 0.63 newly parses, is refused at load rather than loading by default.
+#[test]
+fn is_json_is_refused_at_load() {
+    let sql = "SELECT pid FROM processes WHERE name IS JSON";
+    let rejection = reject(sql);
+    assert!(
+        matches!(rejection, SqlRejection::FunctionNotAllowed { ref function, .. } if function == "IS JSON"),
+        "{sql} must be refused naming IS JSON, got {rejection:?}"
+    );
+}

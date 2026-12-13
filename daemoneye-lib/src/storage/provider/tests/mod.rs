@@ -127,7 +127,7 @@ async fn plan_for(
     filters: &[Expr],
 ) -> Arc<dyn ExecutionPlan> {
     let ctx = SessionContext::new();
-    p.scan(&ctx.state(), projection, filters, None)
+    p.scan(&ctx.state(), projection.map(Vec::as_slice), filters, None)
         .await
         .unwrap()
 }

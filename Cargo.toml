@@ -80,7 +80,7 @@ dashmap = "6.2.1"
 # executor exposes only ALLOWED_SQL_FUNCTIONS, built from DaemonEye
 # implementations, so a DataFusion builtin must not be reachable by default.
 # Arrow is reached only through `datafusion::arrow`; there is no `arrow` line.
-datafusion = { version = "55.1.0", default-features = false, features = [
+datafusion = { version = "56.0.0", default-features = false, features = [
     "sql",
     "recursive_protection",
     "datetime_expressions",
@@ -182,7 +182,7 @@ sha2 = "0.11.0"
 # Exact-pinned: SHA-3 is a cryptographic primitive and must not change
 # silently under a caret update. See AGENTS.md "Dependency Security".
 sha3 = "=0.12.0"
-sqlparser = { version = "0.62.0", features = ["visitor"] }
+sqlparser = { version = "0.63.0", features = ["visitor"] }
 # Exact-pinned: constant-time primitive; a version bump must be reviewed, not absorbed.
 subtle = { version = "=2.6.1", default-features = false }
 
