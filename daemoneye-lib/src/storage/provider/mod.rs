@@ -271,7 +271,7 @@ impl TableProvider for EventStoreTableProvider {
     async fn scan(
         &self,
         _state: &dyn Session,
-        projection: Option<&Vec<usize>>,
+        projection: Option<&[usize]>,
         filters: &[Expr],
         _limit: Option<usize>,
     ) -> Result<Arc<dyn ExecutionPlan>> {
@@ -292,7 +292,7 @@ impl TableProvider for EventStoreTableProvider {
             store: Arc::clone(&self.store),
             cache: Arc::clone(&self.cache),
             table_schema: Arc::clone(&self.schema),
-            projection: projection.cloned(),
+            projection: projection.map(<[usize]>::to_vec),
             filters: pushed,
             runs,
             limits: self.limits,

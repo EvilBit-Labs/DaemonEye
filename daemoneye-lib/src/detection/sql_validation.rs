@@ -237,6 +237,7 @@ const fn regex_operator(expr: &Expr) -> Option<&'static str> {
             BinaryOperator::PGRegexIMatch => Some("~*"),
             BinaryOperator::PGRegexNotMatch => Some("!~"),
             BinaryOperator::PGRegexNotIMatch => Some("!~*"),
+            BinaryOperator::Glob => Some("GLOB"),
             BinaryOperator::Plus
             | BinaryOperator::Minus
             | BinaryOperator::Multiply
@@ -318,6 +319,7 @@ const fn regex_operator(expr: &Expr) -> Option<&'static str> {
         | Expr::IsNotUnknown(_)
         | Expr::IsDistinctFrom(..)
         | Expr::IsNotDistinctFrom(..)
+        | Expr::IsJson { .. }
         | Expr::IsNormalized { .. }
         | Expr::InList { .. }
         | Expr::InSubquery { .. }
@@ -393,6 +395,7 @@ const fn function_construct(expr: &Expr) -> Option<&'static str> {
         Expr::Map(_) => Some("MAP"),
         Expr::Array(_) => Some("ARRAY"),
         Expr::Lambda(_) => Some("a lambda"),
+        Expr::IsJson { .. } => Some("IS JSON"),
         // Casts have their own gate; the rest are references, literals, operators, or subqueries
         // the depth gate counts.
         Expr::Cast { .. }
@@ -665,7 +668,9 @@ fn check_table_factor(table_factor: &TableFactor) -> Result<(), SqlRejection> {
         TableFactor::JsonTable { .. } => Err(unsupported_from("JSON_TABLE")),
         TableFactor::OpenJsonTable { .. } => Err(unsupported_from("OPENJSON")),
         TableFactor::Pivot { .. } => Err(unsupported_from("PIVOT")),
-        TableFactor::Unpivot { .. } => Err(unsupported_from("UNPIVOT")),
+        TableFactor::Unpivot { .. } | TableFactor::UnpivotExpr { .. } => {
+            Err(unsupported_from("UNPIVOT"))
+        }
         TableFactor::MatchRecognize { .. } => Err(unsupported_from("MATCH_RECOGNIZE")),
         TableFactor::XmlTable { .. } => Err(unsupported_from("XMLTABLE")),
         TableFactor::SemanticView { .. } => Err(unsupported_from("SEMANTIC_VIEW")),
@@ -674,4 +679,31 @@ fn check_table_factor(table_factor: &TableFactor) -> Result<(), SqlRejection> {
 
 const fn unsupported_from(construct: &'static str) -> SqlRejection {
     SqlRejection::UnsupportedFromItem { construct }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use sqlparser::ast::Ident;
+
+    /// The generic dialect parses neither form, so only the syntax tree reaches these arms.
+    #[test]
+    fn glob_and_unpivot_expr_are_refused() {
+        let name = || Expr::Identifier(Ident::new("name"));
+        let glob = Expr::BinaryOp {
+            left: Box::new(name()),
+            op: BinaryOperator::Glob,
+            right: Box::new(name()),
+        };
+        assert_eq!(regex_operator(&glob), Some("GLOB"));
+
+        let unpivot = TableFactor::UnpivotExpr {
+            expression: name(),
+            value_alias: Ident::new("v"),
+            attribute_alias: None,
+        };
+        assert!(check_table_factor(&unpivot).is_err());
+    }
 }
