@@ -658,7 +658,8 @@ fn get_current_memory_usage() -> usize {
     // Use sysinfo to get real memory measurement
     let system = System::new_with_specifics(
         RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing().with_memory()),
-    );
+    )
+    .expect("sysinfo starts");
     let pid = sysinfo::Pid::from_u32(process::id());
 
     if let Some(process) = system.process(pid) {

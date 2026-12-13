@@ -307,7 +307,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Refuses startup when an enabled sink names a credential variable that is unset or empty.
     let alert_sinks = build_sinks(&config.alerting, &alerting::CredentialResolver::from_env())?;
     let enrich_context = alerting::EnrichContext {
-        hostname: sysinfo::System::host_name().unwrap_or_else(|| "unknown".to_owned()),
+        hostname: sysinfo::System::host_name().unwrap_or_else(|_e| "unknown".to_owned()),
         agent_version: env!("CARGO_PKG_VERSION").to_owned(),
     };
     let retention_ms =

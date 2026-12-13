@@ -356,7 +356,8 @@ fn bench_memory_efficiency(c: &mut Criterion) {
                         let system_before = System::new_with_specifics(
                             RefreshKind::nothing()
                                 .with_processes(ProcessRefreshKind::nothing().with_memory()),
-                        );
+                        )
+                        .expect("sysinfo starts");
                         let pid = sysinfo::Pid::from_u32(std::process::id());
                         let memory_before = system_before
                             .process(pid)
@@ -375,7 +376,8 @@ fn bench_memory_efficiency(c: &mut Criterion) {
                         let system_after = System::new_with_specifics(
                             RefreshKind::nothing()
                                 .with_processes(ProcessRefreshKind::nothing().with_memory()),
-                        );
+                        )
+                        .expect("sysinfo starts");
                         let memory_after = system_after
                             .process(pid)
                             .map(|p| p.memory())

@@ -30,7 +30,7 @@ use tracing::{debug, error, warn};
 
 use crate::process_collector::{
     CollectionStats, ProcessCollectionConfig, ProcessCollectionError, ProcessCollectionResult,
-    ProcessCollector, ProcessCollectorCapabilities,
+    ProcessCollector, ProcessCollectorCapabilities, started,
 };
 
 use sysinfo::{Pid, System};
@@ -424,7 +424,7 @@ impl WindowsProcessCollector {
     /// enhanced sysinfo functionality.
     fn detect_performance_counter_capability() -> ProcessCollectionResult<bool> {
         // Check if enhanced sysinfo performance data is available
-        let mut system = System::new();
+        let mut system = started(System::new())?;
         system.refresh_all();
 
         // If we can get process information, performance counters are available
@@ -1212,7 +1212,7 @@ impl ProcessCollector for WindowsProcessCollector {
         let base_config = self.base_config.clone();
         let _windows_config = self.windows_config.clone();
         let enumeration_result = tokio::task::spawn_blocking(move || {
-            let mut system = System::new();
+            let mut system = started(System::new())?;
 
             if base_config.collect_enhanced_metadata {
                 system.refresh_all();
@@ -1308,7 +1308,7 @@ impl ProcessCollector for WindowsProcessCollector {
         // Perform single process lookup in a blocking task
         let base_config = self.base_config.clone();
         let lookup_result = tokio::task::spawn_blocking(move || {
-            let mut system = System::new();
+            let mut system = started(System::new())?;
 
             if base_config.collect_enhanced_metadata {
                 system.refresh_all();
@@ -1346,7 +1346,7 @@ impl ProcessCollector for WindowsProcessCollector {
 
         // Perform a quick health check by trying to enumerate a few processes
         let health_result = tokio::task::spawn_blocking(|| {
-            let mut system = System::new();
+            let mut system = started(System::new())?;
             system.refresh_processes_specifics(
                 sysinfo::ProcessesToUpdate::All,
                 true,
