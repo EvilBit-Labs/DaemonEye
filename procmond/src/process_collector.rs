@@ -1265,6 +1265,19 @@ pub fn create_process_collector(config: ProcessCollectionConfig) -> Box<dyn Proc
 mod tests {
     use super::*;
 
+    #[test]
+    fn sysinfo_start_failure_is_reported_and_the_empty_slot_is_filled_on_use() {
+        let failed = started(Err(sysinfo::Error::Unsupported));
+        assert!(matches!(
+            failed,
+            Err(ProcessCollectionError::SystemEnumerationFailed { .. })
+        ));
+
+        let mut slot = None;
+        ready(&mut slot).expect("sysinfo starts");
+        assert!(slot.is_some());
+    }
+
     #[tokio::test]
     async fn test_sysinfo_collector_creation() {
         let config = ProcessCollectionConfig::default();
