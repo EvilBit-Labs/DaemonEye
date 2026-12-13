@@ -38,7 +38,7 @@ To call a trait method on a type from another crate, the trait must be imported 
 
 ### 1.5 Run `git commit` Directly With `PROTOC` Exported, Never Under `mise exec`
 
-The pre-commit hooks build the workspace and run `cargo-audit`, so a commit needs `PROTOC` in the environment: `export PROTOC="$(mise which protoc)"`, then plain `git commit`. Do not run it as `mise exec -- git commit`: the `cargo-audit` pre-commit hook fails against git's temporary index when git runs under `mise exec`.
+The pre-commit hooks build the workspace and run `cargo-audit`, so a commit needs `PROTOC` in the environment: `export PROTOC="$(mise which protoc)"`, then plain `git commit`. Do not run it as `mise exec -- git commit`: the `cargo-audit` pre-commit hook fails against git's temporary index when git runs under `mise exec`. The hook itself runs `cargo audit` with `GIT_INDEX_FILE` unset: the advisory-db fetch writes that database's entries into the index the variable names, and the commit then dies with `invalid object ... for '.github/actions/install-rustsec-admin/action.yml'` and `Error building trees`.
 
 ### 1.6 A Lockfile Change and Its Manifest Change Go in the Same Commit
 

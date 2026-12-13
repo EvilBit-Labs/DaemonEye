@@ -83,8 +83,11 @@ repos:
       hooks:
           - id: cargo-audit
             name: cargo-audit
-            entry: cargo audit
-            language: system
+            # Its advisory-db fetch writes to whatever GIT_INDEX_FILE names, which
+            # during a commit is this repository's index.
+            # Python does the unset because `env -u` is missing on Windows.
+            entry: python -c "import os, subprocess, sys; os.environ.pop('GIT_INDEX_FILE', None); sys.exit(subprocess.call(['cargo', 'audit']))"
+            language: python
             types: [ cargo, cargo-lock ]
             pass_filenames: false
             always_run: true
