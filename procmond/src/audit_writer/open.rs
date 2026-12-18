@@ -111,8 +111,8 @@ fn create_new_file(path: &Path) -> std::io::Result<File> {
 fn open_database(path: &Path) -> Result<Database, RefuseReason> {
     match create_new_file(path) {
         Ok(file) => {
-            let created = FileBackend::new(file)
-                .and_then(|backend| builder().create_with_backend(backend))
+            let created = builder()
+                .create_with_backend(FileBackend::new(file))
                 .map_err(|err| RefuseReason::from(&err))
                 .and_then(|db| init_tables(&db).map(|()| db));
             if created.is_err() {
