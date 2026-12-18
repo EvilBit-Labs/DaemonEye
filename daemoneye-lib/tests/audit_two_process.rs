@@ -12,7 +12,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use daemoneye_lib::audit::{LedgerReadError, open_ledger_read_only};
-use redb::{Builder, ConcurrencyMode, ReadOnlyDatabase, ReadableDatabase, TableDefinition};
+use redb::{
+    Builder, ConcurrencyMode, ReadOnlyDatabase, ReadableDatabase, ReadableTable as _,
+    TableDefinition,
+};
 use tempfile::TempDir;
 
 const ROWS: TableDefinition<'static, u64, u64> = TableDefinition::new("rows");
