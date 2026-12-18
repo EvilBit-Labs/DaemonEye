@@ -1095,7 +1095,7 @@ mod tests {
 
         let handler = ProcessMessageHandler::new(db_manager);
 
-        let mut system = System::new_all();
+        let mut system = System::new_all().expect("sysinfo starts");
         system.refresh_all();
 
         if let Some((pid, process)) = system.processes().iter().next() {

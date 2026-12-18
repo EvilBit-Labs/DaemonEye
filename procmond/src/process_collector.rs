@@ -246,7 +246,20 @@ impl Default for ProcessCollectorCapabilities {
 /// the OS does not need to rebuild its process table on every collection cycle.
 pub struct SysinfoProcessCollector {
     config: ProcessCollectionConfig,
-    system: Arc<Mutex<System>>,
+    system: Arc<Mutex<Option<System>>>,
+}
+
+/// Maps a `System` constructor failure to a collection error.
+pub(crate) fn started(system: Result<System, sysinfo::Error>) -> ProcessCollectionResult<System> {
+    system.map_err(|e| ProcessCollectionError::SystemEnumerationFailed {
+        message: format!("sysinfo could not start: {e}"),
+    })
+}
+
+/// Returns the shared `System`, creating it if the constructor could not.
+fn ready(slot: &mut Option<System>) -> ProcessCollectionResult<&mut System> {
+    let system = slot.take().map_or_else(|| started(System::new_all()), Ok)?;
+    Ok(slot.insert(system))
 }
 
 impl SysinfoProcessCollector {
@@ -258,7 +271,8 @@ impl SysinfoProcessCollector {
     pub fn new(config: ProcessCollectionConfig) -> Self {
         Self {
             config,
-            system: Arc::new(Mutex::new(System::new_all())),
+            // A failure here is retried, and reported, on first use.
+            system: Arc::new(Mutex::new(System::new_all().ok())),
         }
     }
 
@@ -469,7 +483,8 @@ impl ProcessCollector for SysinfoProcessCollector {
         let system_arc = Arc::clone(&self.system);
         let collect_enhanced = self.config.collect_enhanced_metadata;
         let enumeration_result = tokio::task::spawn_blocking(move || {
-            let mut system = system_arc.blocking_lock();
+            let mut slot = system_arc.blocking_lock();
+            let system = ready(&mut slot)?;
 
             system.refresh_processes_specifics(
                 sysinfo::ProcessesToUpdate::All,
@@ -483,7 +498,7 @@ impl ProcessCollector for SysinfoProcessCollector {
             }
 
             let is_empty = system.processes().is_empty();
-            drop(system);
+            drop(slot);
 
             if is_empty {
                 return Err(ProcessCollectionError::SystemEnumerationFailed {
@@ -502,7 +517,8 @@ impl ProcessCollector for SysinfoProcessCollector {
 
         // Lock to iterate — held only for the duration of the loop; no await points inside.
         let (events, mut stats, processed_count) = {
-            let system = self.system.lock().await;
+            let mut slot = self.system.lock().await;
+            let system = ready(&mut slot)?;
             let mut inner_events = Vec::new();
             let mut inner_stats = CollectionStats::default();
             let mut inner_count: usize = 0;
@@ -556,7 +572,7 @@ impl ProcessCollector for SysinfoProcessCollector {
                 }
             }
             // Explicitly drop the lock guard before returning from the block.
-            drop(system);
+            drop(slot);
             (inner_events, inner_stats, inner_count)
         };
 
@@ -587,7 +603,8 @@ impl ProcessCollector for SysinfoProcessCollector {
         // Refresh only the requested PID — O(1) compared to refreshing all processes.
         let system_arc = Arc::clone(&self.system);
         let lookup_result = tokio::task::spawn_blocking(move || {
-            let mut system = system_arc.blocking_lock();
+            let mut slot = system_arc.blocking_lock();
+            let system = ready(&mut slot)?;
             let sysinfo_pid = Pid::from_u32(pid);
 
             system.refresh_processes_specifics(
@@ -596,7 +613,10 @@ impl ProcessCollector for SysinfoProcessCollector {
                 sysinfo::ProcessRefreshKind::everything(),
             );
 
-            if system.process(sysinfo_pid).is_some() {
+            let found = system.process(sysinfo_pid).is_some();
+            drop(slot);
+
+            if found {
                 Ok(())
             } else {
                 Err(ProcessCollectionError::ProcessNotFound { pid })
@@ -609,12 +629,15 @@ impl ProcessCollector for SysinfoProcessCollector {
 
         lookup_result?;
 
-        let system = self.system.lock().await;
+        let mut slot = self.system.lock().await;
+        let system = ready(&mut slot)?;
         let sysinfo_pid = Pid::from_u32(pid);
-        system.process(sysinfo_pid).map_or(
+        let event = system.process(sysinfo_pid).map_or(
             Err(ProcessCollectionError::ProcessNotFound { pid }),
             |process| self.convert_process_to_event(&sysinfo_pid, process),
-        )
+        );
+        drop(slot);
+        event
     }
 
     async fn health_check(&self) -> ProcessCollectionResult<()> {
@@ -623,7 +646,8 @@ impl ProcessCollector for SysinfoProcessCollector {
         // Perform a quick health check by trying to enumerate a few processes
         let system_arc = Arc::clone(&self.system);
         let health_result = tokio::task::spawn_blocking(move || {
-            let mut system = system_arc.blocking_lock();
+            let mut slot = system_arc.blocking_lock();
+            let system = ready(&mut slot)?;
             system.refresh_processes_specifics(
                 sysinfo::ProcessesToUpdate::All,
                 true,
@@ -631,7 +655,7 @@ impl ProcessCollector for SysinfoProcessCollector {
             );
 
             let process_count = system.processes().len();
-            drop(system);
+            drop(slot);
 
             if process_count == 0 {
                 return Err(ProcessCollectionError::SystemEnumerationFailed {
@@ -715,29 +739,27 @@ impl FallbackProcessCollector {
     /// Detects platform capabilities by testing sysinfo functionality.
     fn detect_capabilities(config: &ProcessCollectionConfig) -> ProcessCollectorCapabilities {
         // Test basic sysinfo functionality
-        let mut system = System::new();
+        let mut system = System::new().ok();
 
         // Test if we can refresh processes
-        let basic_info = {
-            system.refresh_processes_specifics(
+        let basic_info = system.as_mut().is_some_and(|sys| {
+            sys.refresh_processes_specifics(
                 sysinfo::ProcessesToUpdate::All,
                 true,
                 sysinfo::ProcessRefreshKind::nothing(),
             );
-            !system.processes().is_empty()
-        };
+            !sys.processes().is_empty()
+        });
 
         // Test enhanced metadata collection
-        let enhanced_metadata = if config.collect_enhanced_metadata {
-            system.refresh_all();
-            // Check if we can get CPU and memory information
-            system
-                .processes()
-                .values()
-                .any(|p| p.cpu_usage() > 0.0 || p.memory() > 0)
-        } else {
-            false
-        };
+        let enhanced_metadata = config.collect_enhanced_metadata
+            && system.as_mut().is_some_and(|sys| {
+                sys.refresh_all();
+                // Check if we can get CPU and memory information
+                sys.processes()
+                    .values()
+                    .any(|p| p.cpu_usage() > 0.0 || p.memory() > 0)
+            });
 
         // Executable hashing is always available if configured
         let executable_hashing = config.compute_executable_hashes;
@@ -994,7 +1016,7 @@ impl ProcessCollector for FallbackProcessCollector {
         let config = self.config.clone();
         let platform_name = self.platform_name;
         let enumeration_result = tokio::task::spawn_blocking(move || {
-            let mut system = System::new();
+            let mut system = started(System::new())?;
 
             // Try enhanced refresh first, fall back to basic if it fails
             if config.collect_enhanced_metadata {
@@ -1112,7 +1134,7 @@ impl ProcessCollector for FallbackProcessCollector {
         // Perform single process lookup in a blocking task
         let config = self.config.clone();
         let lookup_result = tokio::task::spawn_blocking(move || {
-            let mut system = System::new();
+            let mut system = started(System::new())?;
 
             if config.collect_enhanced_metadata {
                 system.refresh_all();
@@ -1154,7 +1176,7 @@ impl ProcessCollector for FallbackProcessCollector {
         // Perform a quick health check by trying to enumerate a few processes
         let platform_name = self.platform_name;
         let health_result = tokio::task::spawn_blocking(move || {
-            let mut system = System::new();
+            let mut system = started(System::new())?;
             system.refresh_processes_specifics(
                 sysinfo::ProcessesToUpdate::All,
                 true,
@@ -1242,6 +1264,19 @@ pub fn create_process_collector(config: ProcessCollectionConfig) -> Box<dyn Proc
 )]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sysinfo_start_failure_is_reported_and_the_empty_slot_is_filled_on_use() {
+        let failed = started(Err(sysinfo::Error::Unsupported));
+        assert!(matches!(
+            failed,
+            Err(ProcessCollectionError::SystemEnumerationFailed { .. })
+        ));
+
+        let mut slot = None;
+        ready(&mut slot).expect("sysinfo starts");
+        assert!(slot.is_some());
+    }
 
     #[tokio::test]
     async fn test_sysinfo_collector_creation() {

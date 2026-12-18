@@ -19,7 +19,7 @@ use tracing::{debug, warn};
 
 use crate::process_collector::{
     CollectionStats, ProcessCollectionConfig, ProcessCollectionError, ProcessCollectionResult,
-    ProcessCollector, ProcessCollectorCapabilities,
+    ProcessCollector, ProcessCollectorCapabilities, started,
 };
 
 /// Suffix the Linux kernel appends to a `/proc/<pid>/exe` symlink target when
@@ -816,7 +816,7 @@ impl ProcessCollector for LinuxProcessCollector {
         let system = tokio::task::spawn_blocking({
             let config = self.base_config.clone();
             move || {
-                let mut system = System::new();
+                let mut system = started(System::new())?;
                 if config.collect_enhanced_metadata {
                     system.refresh_all();
                 } else {
@@ -826,13 +826,13 @@ impl ProcessCollector for LinuxProcessCollector {
                         sysinfo::ProcessRefreshKind::everything(),
                     );
                 }
-                system
+                Ok::<_, ProcessCollectionError>(system)
             }
         })
         .await
         .map_err(|e| ProcessCollectionError::SystemEnumerationFailed {
             message: format!("Process enumeration task failed: {e}"),
-        })?;
+        })??;
 
         let mut events = Vec::new();
         let mut stats = CollectionStats::default();
@@ -921,7 +921,7 @@ impl ProcessCollector for LinuxProcessCollector {
         let sysinfo_result = tokio::task::spawn_blocking({
             let config = self.base_config.clone();
             move || {
-                let mut system = System::new();
+                let mut system = started(System::new())?;
                 if config.collect_enhanced_metadata {
                     system.refresh_all();
                 } else {
@@ -931,13 +931,13 @@ impl ProcessCollector for LinuxProcessCollector {
                         sysinfo::ProcessRefreshKind::everything(),
                     );
                 }
-                system
+                Ok::<_, ProcessCollectionError>(system)
             }
         })
         .await
         .map_err(|e| ProcessCollectionError::SystemEnumerationFailed {
             message: format!("Process lookup task failed: {e}"),
-        })?;
+        })??;
 
         let system = sysinfo_result;
         let sysinfo_pid = sysinfo::Pid::from_u32(pid);

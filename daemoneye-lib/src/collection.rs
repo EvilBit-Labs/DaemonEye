@@ -65,7 +65,13 @@ impl ProcessCollectionService for SysinfoProcessCollector {
 
         // Perform a single snapshot enumeration up-front (sysinfo currently requires refresh).
         // We still stream results item-by-item afterward.
-        let mut system = System::new_all();
+        let mut system = match System::new_all() {
+            Ok(system) => system,
+            Err(e) => {
+                return stream::iter([Err(CollectionError::EnumerationError(e.to_string()))])
+                    .boxed();
+            }
+        };
         // Refresh processes (sysinfo already loads them in new_all but we refresh for CPU info if requested)
         if self.refresh_cpu {
             system.refresh_all();
