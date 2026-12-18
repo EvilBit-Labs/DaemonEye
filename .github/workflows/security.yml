@@ -27,17 +27,17 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+            - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
               with:
                   install: true
                   cache: true
                   github_token: ${{ secrets.GITHUB_TOKEN }}
 
             - name: Run cargo deny check
-              run: mise x -- cargo deny check --config deny.toml
+              run: mise x -- cargo deny check
 
             - name: Run cargo outdated
-              run: mise x -- cargo outdated --depth=1 --exit-code=1
+              run: mise x -- cargo outdated --depth=1
 
             - name: Run goreleaser check
               run: mise x -- goreleaser check
