@@ -33,7 +33,7 @@ use tracing::{debug, warn};
 
 use crate::process_collector::{
     CollectionStats, ProcessCollectionConfig, ProcessCollectionError, ProcessCollectionResult,
-    ProcessCollector, ProcessCollectorCapabilities,
+    ProcessCollector, ProcessCollectorCapabilities, started,
 };
 
 #[cfg(target_os = "macos")]
@@ -394,7 +394,7 @@ impl EnhancedMacOSCollector {
 
         // Move the synchronous sysinfo operations to a blocking task
         let (events, stats) = tokio::task::spawn_blocking(move || {
-            let mut system = System::new_all();
+            let mut system = started(System::new_all())?;
             system.refresh_all();
 
             let mut events = Vec::new();
@@ -433,12 +433,12 @@ impl EnhancedMacOSCollector {
                 collection_duration_ms: 0, // Will be set by caller
             };
 
-            (events, stats)
+            Ok::<_, ProcessCollectionError>((events, stats))
         })
         .await
         .map_err(|e| ProcessCollectionError::PlatformError {
             message: format!("Blocking task failed: {e}"),
-        })?;
+        })??;
 
         Ok((events, stats))
     }
@@ -1049,7 +1049,7 @@ impl ProcessCollector for EnhancedMacOSCollector {
         );
 
         // Get process using sysinfo
-        let mut system = System::new();
+        let mut system = started(System::new())?;
         system.refresh_processes(ProcessesToUpdate::All, true);
         let sysinfo_pid = Pid::from_u32(pid);
         system.process(sysinfo_pid).map_or(
@@ -1065,7 +1065,7 @@ impl ProcessCollector for EnhancedMacOSCollector {
         );
 
         // Check basic sysinfo functionality
-        let mut system = System::new();
+        let mut system = started(System::new())?;
         system.refresh_processes(ProcessesToUpdate::All, true);
 
         let process_count = system.processes().len();
