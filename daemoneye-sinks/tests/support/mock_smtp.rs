@@ -120,10 +120,11 @@ impl SmtpPki {
             .distinguished_name
             .push(rcgen::DnType::CommonName, "daemoneye smtp test ca");
         let ca = ca_params.self_signed(&ca_key).expect("ca cert");
+        let issuer = rcgen::Issuer::from_params(&ca_params, &ca_key);
         let leaf_key = rcgen::KeyPair::generate().expect("leaf key");
         let leaf = rcgen::CertificateParams::new(names.to_vec())
             .expect("leaf params")
-            .signed_by(&leaf_key, &ca, &ca_key)
+            .signed_by(&leaf_key, &issuer)
             .expect("leaf cert");
         Self {
             ca_pem: ca.pem(),
