@@ -29,9 +29,9 @@ pub struct SysinfoReader {
 
 impl SysinfoReader {
     pub fn new() -> Result<Self, String> {
-        let pid = sysinfo::get_current_pid().map_err(str::to_owned)?;
+        let pid = sysinfo::get_current_pid().map_err(|e| e.to_string())?;
         Ok(Self {
-            system: System::new(),
+            system: System::new().map_err(|e| e.to_string())?,
             pid,
         })
     }

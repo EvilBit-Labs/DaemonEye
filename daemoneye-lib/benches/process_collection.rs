@@ -29,7 +29,7 @@ fn bench_process_collection(c: &mut Criterion) {
             |b, &processes_count| {
                 b.iter(|| {
                     let _collector = SysinfoProcessCollector::default();
-                    let mut system = System::new_all();
+                    let mut system = System::new_all().expect("sysinfo starts");
                     system.refresh_all();
 
                     let processes: Vec<_> = system
@@ -164,7 +164,7 @@ fn bench_system_info_collection(c: &mut Criterion) {
 
     group.bench_function("refresh_system", |b| {
         b.iter(|| {
-            let mut system = System::new_all();
+            let mut system = System::new_all().expect("sysinfo starts");
             system.refresh_all();
             black_box(system.processes().len())
         });
@@ -172,7 +172,7 @@ fn bench_system_info_collection(c: &mut Criterion) {
 
     group.bench_function("refresh_processes_only", |b| {
         b.iter(|| {
-            let mut system = System::new_all();
+            let mut system = System::new_all().expect("sysinfo starts");
             system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
             black_box(system.processes().len())
         });
