@@ -719,27 +719,22 @@ async fn test_hot_reload_notification_published() {
     assert!(got, "Expected hot-reload notification to be published");
 }
 
+#[cfg(unix)] // launches a shell script
 #[tokio::test]
-#[ignore = "Flaky test - timing sensitive temp directory cleanup during process restart"]
-async fn test_config_change_triggers_restart_path() {
+async fn test_config_change_naming_launch_parameter_is_rejected() {
     use tempfile::TempDir;
 
-    // Prepare a valid config directory and start a collector so restart can succeed
+    // Prepare a valid config directory and start a collector
     let temp_dir = TempDir::new().unwrap();
     let collector_id = "rpc-restart";
     let bin_path = temp_dir.path().join("bin.sh");
     // Create a simple shell script that sleeps to simulate running
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::write(&bin_path, b"#!/bin/sh\nsleep 5\n").unwrap();
         let mut perms = std::fs::metadata(&bin_path).unwrap().permissions();
         perms.set_mode(0o755);
         std::fs::set_permissions(&bin_path, perms).unwrap();
-    }
-    #[cfg(windows)]
-    {
-        std::fs::write(&bin_path, b"@echo off\n timeout /t 5 /nobreak > nul\n").unwrap();
     }
 
     let cfg_file = CollectorConfig {
@@ -756,7 +751,7 @@ async fn test_config_change_triggers_restart_path() {
     };
     let pm = CollectorProcessManager::new(pm_cfg.clone());
 
-    // Start the collector so restart has a target
+    // Start the collector whose PID must not change
     let cc = CollectorConfig {
         binary_path: std::path::PathBuf::from(&bin_path),
         args: vec![],
@@ -791,7 +786,7 @@ async fn test_config_change_triggers_restart_path() {
         None,
     );
 
-    // Apply a change that requires restart (args)
+    // A launch parameter cannot be changed, so nothing restarts
     let mut changes = std::collections::HashMap::new();
     changes.insert("args".to_string(), serde_json::json!(vec!["--foo"]));
     let req = RpcRequest::config_update(
@@ -801,19 +796,22 @@ async fn test_config_change_triggers_restart_path() {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false, // rely on requires_restart
+            restart_required: true,
             rollback_on_failure: true,
         },
         Duration::from_secs(5),
     );
 
+    let pid = pm.get_collector_status(collector_id).await.unwrap().pid;
+
     let resp = service.handle_request(req).await;
-    assert_eq!(resp.status, RpcStatus::Success);
-    // Verify collector still exists after restart path
-    let status = pm.get_collector_status(collector_id).await.unwrap();
     assert_eq!(
-        status.state,
-        daemoneye_eventbus::process_manager::CollectorState::Running
+        resp.error_details.expect("rejected").code,
+        "LAUNCH_PARAMETER_REJECTED"
+    );
+    assert_eq!(
+        pm.get_collector_status(collector_id).await.unwrap().pid,
+        pid
     );
 }
 
@@ -2066,10 +2064,10 @@ async fn test_rpc_pause_not_supported_windows() -> Result<()> {
     Ok(())
 }
 
-/// Test that config update requiring restart changes PID
+/// A rejected launch parameter update leaves the running process alone
+#[cfg(unix)] // launches a shell script
 #[tokio::test]
-#[ignore = "Flaky test - timing sensitive process restart under concurrent test execution"]
-async fn test_restart_required_changes_pid() -> Result<()> {
+async fn test_launch_parameter_update_leaves_process_running() -> Result<()> {
     use daemoneye_eventbus::process_manager::{
         CollectorConfig, CollectorProcessManager, ProcessManagerConfig,
     };
@@ -2080,17 +2078,12 @@ async fn test_restart_required_changes_pid() -> Result<()> {
 
     // Create executable script
     let bin_path = temp_dir.path().join("bin.sh");
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::write(&bin_path, b"#!/bin/sh\nsleep 10\n").unwrap();
         let mut perms = std::fs::metadata(&bin_path).unwrap().permissions();
         perms.set_mode(0o755);
         std::fs::set_permissions(&bin_path, perms).unwrap();
-    }
-    #[cfg(windows)]
-    {
-        std::fs::write(&bin_path, b"@echo off\ntimeout /t 10 /nobreak > nul\n").unwrap();
     }
 
     // Write initial config
@@ -2140,7 +2133,7 @@ async fn test_restart_required_changes_pid() -> Result<()> {
         None,
     );
 
-    // Apply config change that requires restart (args)
+    // A launch parameter cannot be changed, so nothing restarts
     let mut changes = HashMap::new();
     changes.insert("args".to_string(), serde_json::json!(vec!["--test"]));
 
@@ -2151,28 +2144,22 @@ async fn test_restart_required_changes_pid() -> Result<()> {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false, // will be detected
+            restart_required: true,
             rollback_on_failure: true,
         },
         Duration::from_secs(10),
     );
 
     let response = service.handle_request(request).await;
-    assert_eq!(response.status, RpcStatus::Success);
-
-    // Intentional: the OS process manager needs time to kill the old process,
-    // spawn the replacement, and update its internal state. No channel available.
-    tokio::time::sleep(Duration::from_secs(1)).await;
-
-    // Get new PID
-    let new_status = pm
+    assert_eq!(
+        response.error_details.expect("rejected").code,
+        "LAUNCH_PARAMETER_REJECTED"
+    );
+    let status = pm
         .get_collector_status(collector_id)
         .await
-        .expect("Failed to get new collector status");
-    let new_pid = new_status.pid;
-
-    // Verify PID changed
-    assert_ne!(initial_pid, new_pid, "PID should change after restart");
+        .expect("Failed to get collector status");
+    assert_eq!(status.pid, initial_pid, "PID should not change");
 
     // Cleanup
     let _ = pm

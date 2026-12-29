@@ -264,11 +264,11 @@ pub struct CollectorLifecycleRequest {
     pub collector_id: String,
     /// Collector type (procmond, netmond, etc.)
     pub collector_type: String,
-    /// Configuration overrides
+    /// Configuration overrides; a Start request cannot set launch parameters, so it ignores these
     pub config_overrides: Option<HashMap<String, serde_json::Value>>,
-    /// Environment variables
+    /// Environment variables; ignored by Start
     pub environment: Option<HashMap<String, String>>,
-    /// Working directory
+    /// Working directory; ignored by Start
     pub working_directory: Option<String>,
     /// Resource limits
     pub resource_limits: Option<ResourceLimits>,

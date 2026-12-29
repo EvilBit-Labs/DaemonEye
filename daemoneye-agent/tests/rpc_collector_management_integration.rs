@@ -96,6 +96,7 @@ async fn test_rpc_health_check_workflow() -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(unix))]
 #[tokio::test]
 async fn test_rpc_graceful_shutdown_workflow() -> Result<()> {
     let (_temp_dir, manager) = create_test_broker_manager().await?;
@@ -306,6 +307,7 @@ async fn test_rpc_concurrent_operations() -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(unix))]
 #[tokio::test]
 async fn test_rpc_restart_workflow() -> Result<()> {
     let (_temp_dir, manager) = create_test_broker_manager().await?;

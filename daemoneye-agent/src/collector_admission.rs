@@ -85,6 +85,7 @@ pub struct CollectorAdmission {
 }
 
 impl CollectorAdmission {
+    #[cfg_attr(unix, allow(dead_code))] // Unix registration is closed; only tests build the gate
     /// Build an admission gate over the token store the process manager mints into and the engine
     /// the planner reads.
     ///
@@ -100,6 +101,7 @@ impl CollectorAdmission {
         }
     }
 
+    #[cfg_attr(unix, allow(dead_code))] // Unix registration is closed; only tests build the gate
     /// Whether this gate verifies against exactly the store `other` mints into.
     ///
     /// A composition root asserts this at startup. Two stores that merely look alike issue tokens
@@ -112,6 +114,7 @@ impl CollectorAdmission {
         Arc::ptr_eq(&self.tokens, other)
     }
 
+    #[cfg_attr(unix, allow(dead_code))] // Unix registration is closed; only tests build the gate
     /// Whether this gate feeds exactly the engine `other` plans against.
     ///
     /// The engine equivalent of [`Self::shares_token_store_with`], and asserted at startup for the

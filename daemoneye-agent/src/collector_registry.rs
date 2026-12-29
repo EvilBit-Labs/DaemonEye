@@ -41,8 +41,10 @@ pub struct CollectorRegistry {
 #[derive(Debug)]
 enum AdmissionPolicy {
     /// Every registration must present the spawn token issued for its identity.
+    #[cfg_attr(unix, allow(dead_code))]
+    // Unix registration is closed; only tests build the gate
     Gated(Arc<CollectorAdmission>),
-    /// No gate could be opened, so nothing may register. Fail-closed: a monitoring daemon with no
+    /// There is no gate (always the case on Unix), so nothing may register. Fail-closed: a monitoring daemon with no
     /// collectors is degraded and observable; one that admits unauthenticated collectors is not.
     Closed,
     /// No gate at all, and every registration admitted.
@@ -71,6 +73,7 @@ impl CollectorRegistry {
         }
     }
 
+    #[cfg_attr(unix, allow(dead_code))] // Unix registration is closed; only tests build the gate
     /// Create a registry that admits only collectors presenting their issued spawn token (R8).
     pub fn with_admission(admission: Arc<CollectorAdmission>) -> Self {
         Self::new(
@@ -179,7 +182,7 @@ impl CollectorRegistry {
             AdmissionPolicy::Gated(ref admission) => admission.admit(&request).await?,
             AdmissionPolicy::Closed => {
                 return Err(RegistryError::NotAdmitted {
-                    message: "collector registration cannot be authenticated: no spawn-token store"
+                    message: "collector registration is closed: no collector can be authenticated"
                         .to_owned(),
                     gate: RegistrationGate::NoTokenPresented,
                 });

@@ -18,6 +18,8 @@ pub mod ipc_server;
 pub mod pushdown_renewal;
 pub mod recovery;
 
+#[cfg(unix)]
+pub use broker_manager::LifecycleUnavailable;
 pub use broker_manager::{AgentState, BrokerHealth, BrokerManager};
 pub use collector_admission::{AdmissionError, CollectorAdmission};
 pub use collector_config::{CollectorConfigError, CollectorEntry, CollectorsConfig};

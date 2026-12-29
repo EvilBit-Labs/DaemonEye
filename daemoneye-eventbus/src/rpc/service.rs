@@ -54,7 +54,6 @@ impl CollectorRpcService {
         });
         let config_provider = Arc::new(DefaultConfigProvider {
             config_manager: Arc::clone(&config_manager),
-            process_manager: Arc::clone(&process_manager),
             broker: None,
         });
         let registration_provider = Arc::new(DefaultRegistrationProvider::default());
@@ -84,7 +83,6 @@ impl CollectorRpcService {
         });
         let config_provider = Arc::new(DefaultConfigProvider {
             config_manager: Arc::clone(config_manager),
-            process_manager: Arc::clone(&process_manager),
             broker: broker.clone(),
         });
         let registration_provider = Arc::new(DefaultRegistrationProvider::default());
@@ -366,8 +364,8 @@ impl CollectorRpcService {
             );
         }
 
-        // Create collector configuration
-        let mut collector_config = CollectorConfig {
+        // The request never sets the program, its arguments, environment or directory.
+        let collector_config = CollectorConfig {
             binary_path: self
                 .process_manager
                 .config()
@@ -376,11 +374,8 @@ impl CollectorRpcService {
                 .cloned()
                 .unwrap_or_default(),
             args: vec![],
-            env: lifecycle_request.environment.clone().unwrap_or_default(),
-            working_dir: lifecycle_request
-                .working_directory
-                .as_ref()
-                .map(std::convert::Into::into),
+            env: HashMap::new(),
+            working_dir: None,
             resource_limits: lifecycle_request.resource_limits.as_ref().map(|limits| {
                 crate::process_manager::ResourceLimits {
                     max_memory_bytes: limits.max_memory_bytes,
@@ -392,14 +387,6 @@ impl CollectorRpcService {
             auto_restart: self.process_manager.config().enable_auto_restart,
             max_restarts: 3,
         };
-
-        // Add config overrides as command-line args
-        if let Some(ref overrides) = lifecycle_request.config_overrides {
-            for (key, value) in overrides {
-                collector_config.args.push(format!("--{key}"));
-                collector_config.args.push(value.to_string());
-            }
-        }
 
         if Self::deadline_has_passed(deadline) {
             return self.create_deadline_error(
@@ -813,6 +800,15 @@ impl CollectorRpcService {
                     message: format!("Failed to persist configuration: {msg}"),
                     context,
                     category: ErrorCategory::Internal,
+                }
+            }
+            ConfigManagerError::LaunchParameterRejected(key) => {
+                context.insert("details".to_owned(), serde_json::json!(key));
+                RpcError {
+                    code: "LAUNCH_PARAMETER_REJECTED".to_owned(),
+                    message: format!("Launch parameter cannot be changed: {key}"),
+                    context,
+                    category: ErrorCategory::Configuration,
                 }
             }
             ConfigManagerError::RollbackFailed(msg) => {

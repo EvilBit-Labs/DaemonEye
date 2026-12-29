@@ -22,6 +22,7 @@ use daemoneye_agent::collector_config::{CollectorEntry, CollectorsConfig};
 use daemoneye_eventbus::rpc::{RegistrationProvider, RegistrationRequest};
 use daemoneye_lib::config::BrokerConfig;
 use std::collections::HashMap;
+#[cfg(not(unix))]
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -64,6 +65,39 @@ fn create_test_collectors_config(collector_ids: &[&str]) -> CollectorsConfig {
     CollectorsConfig { collectors }
 }
 
+/// A Unix agent refuses every registration, so tests that need one run only where it admits.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_unix_agent_refuses_registration_because_admission_is_closed() -> anyhow::Result<()> {
+    let (_temp_dir, manager) = setup_test_broker().await?;
+    let request = RegistrationRequest {
+        collector_id: "procmond".to_owned(),
+        collector_type: "process".to_owned(),
+        hostname: "test-host".to_owned(),
+        version: None,
+        pid: Some(12345),
+        capabilities: vec![],
+        attributes: HashMap::new(),
+        heartbeat_interval_ms: None,
+        descriptor: None,
+        spawn_token: Some("a".repeat(64)),
+    };
+
+    let error = manager
+        .register_collector(request)
+        .await
+        .expect_err("a Unix agent admits no collector");
+
+    assert_eq!(
+        error.to_string(),
+        "invalid registration: collector registration is closed: no collector can be authenticated"
+    );
+    assert!(manager.collector_admission().is_none());
+    manager.shutdown().await?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
 /// Create a registration request for testing.
 ///
 /// Registration now authenticates against the spawn token the agent issues when it starts a
@@ -132,6 +166,7 @@ async fn test_set_collectors_config_sets_expected() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(not(unix))]
 #[tokio::test]
 async fn test_registration_marks_collector_ready() -> anyhow::Result<()> {
     let (_temp_dir, manager) = setup_test_broker().await?;
@@ -159,6 +194,7 @@ async fn test_registration_marks_collector_ready() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(not(unix))]
 #[tokio::test]
 async fn test_multiple_collectors_registration_and_ready() -> anyhow::Result<()> {
     let (_temp_dir, manager) = setup_test_broker().await?;
@@ -234,6 +270,7 @@ async fn test_wait_for_collectors_ready_timeout() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(not(unix))]
 #[tokio::test]
 async fn test_wait_for_collectors_ready_success_before_timeout() -> anyhow::Result<()> {
     let (_temp_dir, manager) = setup_test_broker().await?;
@@ -276,6 +313,7 @@ async fn test_wait_for_collectors_ready_success_before_timeout() -> anyhow::Resu
     Ok(())
 }
 
+#[cfg(not(unix))]
 #[tokio::test]
 async fn test_full_loading_state_lifecycle() -> anyhow::Result<()> {
     let (_temp_dir, manager) = setup_test_broker().await?;
@@ -334,6 +372,7 @@ async fn test_startup_timeout_from_config() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(not(unix))]
 #[tokio::test]
 async fn test_disabled_collectors_not_expected() -> anyhow::Result<()> {
     let (_temp_dir, manager) = setup_test_broker().await?;
