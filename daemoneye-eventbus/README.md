@@ -110,7 +110,7 @@ Topics have three access levels:
 - **Restricted**: Component-specific access (e.g., `events.process.*` for procmond)
 - **Privileged**: Requires authentication (e.g., `control.collector.lifecycle`, `control.agent.policy`)
 
-For complete topic hierarchy documentation, see [docs/topic-hierarchy.md](docs/topic-hierarchy.md).
+For complete topic hierarchy documentation, see [EventBus Architecture](../docs/src/technical/eventbus-architecture.md) and the `topics` module rustdoc.
 
 ## Performance Characteristics
 
@@ -223,7 +223,7 @@ let subscription = EventSubscription {
 - **Local Workflow Tracing**: Track events across local collector components with correlation IDs
 - **Performance Analysis**: Track metrics across workflow stages within a single system
 
-For complete correlation metadata documentation, see [docs/correlation-metadata.md](docs/correlation-metadata.md).
+For complete correlation metadata documentation, see [EventBus Architecture](../docs/src/technical/eventbus-architecture.md) and the `CorrelationMetadata` rustdoc.
 
 ## Integration with DaemonEye
 
