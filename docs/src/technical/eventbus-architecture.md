@@ -6,14 +6,14 @@
 
 The in-process half of the bus is built. The socket half does not carry messages between processes.
 
-| Path                                              | State                                                        |
-| ------------------------------------------------- | ------------------------------------------------------------ |
-| Code inside the broker's process: publish         | Works                                                        |
-| Code inside the broker's process: subscribe       | Works                                                        |
-| Socket client: connect                            | Works on Unix; see [Endpoints](ipc.md#endpoints) for Windows |
-| Socket client: publish (events, heartbeats, RPC)  | The broker does not read it                                  |
-| Socket client: subscribe                          | The request never leaves it                                  |
-| Agent's collection request to `procmond` over RPC | Never reaches `procmond`                                     |
+| Path                                              | State                                                                                                                                                       |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code inside the broker's process: publish         | Works                                                                                                                                                       |
+| Code inside the broker's process: subscribe       | Works                                                                                                                                                       |
+| Socket client: connect                            | Only in the first seconds after start on Unix ([#439](https://github.com/EvilBit-Labs/DaemonEye/issues/439)); see [Endpoints](ipc.md#endpoints) for Windows |
+| Socket client: publish (events, heartbeats, RPC)  | The broker does not read it                                                                                                                                 |
+| Socket client: subscribe                          | The request never leaves it                                                                                                                                 |
+| Agent's collection request to `procmond` over RPC | Never reaches `procmond`                                                                                                                                    |
 
 ```mermaid
 flowchart LR
