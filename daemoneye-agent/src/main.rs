@@ -198,8 +198,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .wait_for_collectors_ready(startup_timeout, poll_interval)
         .await
     {
-        Ok(true) => {
-            info!("All expected collectors have registered");
+        Ok(all_registered) => {
+            if all_registered {
+                info!("All expected collectors have registered");
+            } else {
+                warn!(
+                    expected = expected_count,
+                    "Continuing without the collectors that did not register in time"
+                );
+            }
 
             // Transition to Ready state
             if let Err(e) = broker_manager.transition_to_ready().await {
@@ -225,22 +232,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 agent_state = %steady_state,
                 "Agent startup complete, entering steady state operation"
             );
-        }
-        Ok(false) => {
-            // Timeout - not all collectors registered in time
-            // The wait_for_collectors_ready function already marked startup as failed
-            error!(
-                expected = expected_count,
-                "Startup timeout: not all collectors registered in time"
-            );
-
-            let current_state = broker_manager.agent_state().await;
-            error!(
-                agent_state = %current_state,
-                "Agent startup failed due to timeout"
-            );
-
-            return Err(anyhow::anyhow!("Startup timeout: not all collectors registered").into());
         }
         Err(e) => {
             error!(

@@ -258,13 +258,9 @@ async fn test_wait_for_collectors_ready_timeout() -> anyhow::Result<()> {
 
     assert!(!result, "Should return false on timeout");
 
-    // State should be StartupFailed
-    let state = manager.agent_state().await;
-    assert!(
-        matches!(state, AgentState::StartupFailed { .. }),
-        "Agent should be in StartupFailed state after timeout, got {:?}",
-        state
-    );
+    // A collector that never registers does not stop the agent from starting.
+    manager.transition_to_ready().await?;
+    assert_eq!(manager.agent_state().await, AgentState::Ready);
 
     manager.shutdown().await?;
     Ok(())

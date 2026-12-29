@@ -470,15 +470,13 @@ async fn test_wait_for_collectors_ready_timeout() {
 
     assert!(!result, "Should timeout and return false");
 
-    // Agent state should be StartupFailed
-    let state = manager.agent_state().await;
-    match state {
-        AgentState::StartupFailed { reason } => {
-            assert!(reason.contains("never-registers"));
-            assert!(reason.contains("Timeout"));
-        }
-        _ => panic!("Expected StartupFailed state, got {state:?}"),
-    }
+    // The agent stops waiting for the missing collector and can still start.
+    assert_eq!(manager.pending_collectors().await, Vec::<String>::new());
+    manager
+        .transition_to_ready()
+        .await
+        .expect("ready without the late collector");
+    assert_eq!(manager.agent_state().await, AgentState::Ready);
 }
 
 #[tokio::test]

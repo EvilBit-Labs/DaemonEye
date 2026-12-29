@@ -240,8 +240,8 @@ impl BrokerManager {
     /// Wait for all expected collectors to be ready within the given timeout.
     ///
     /// This method polls the readiness tracker at intervals until all collectors
-    /// are ready or the timeout expires. If the timeout expires, the startup is
-    /// marked as failed.
+    /// are ready or the timeout expires. If the timeout expires, the agent stops
+    /// expecting the collectors still pending, so it can start without them.
     ///
     /// # Arguments
     ///
@@ -251,7 +251,7 @@ impl BrokerManager {
     /// # Returns
     ///
     /// * `Ok(true)` - All collectors are ready
-    /// * `Ok(false)` - Timeout expired before all collectors were ready (startup marked as failed)
+    /// * `Ok(false)` - Timeout expired before all collectors were ready (the pending ones are no longer expected)
     #[allow(dead_code)]
     pub async fn wait_for_collectors_ready(
         &self,
@@ -283,13 +283,11 @@ impl BrokerManager {
                     "Startup timeout expired waiting for collectors"
                 );
 
-                // Mark startup as failed
-                self.mark_startup_failed(format!(
-                    "Timeout after {} seconds waiting for collectors: {:?}",
-                    timeout.as_secs(),
-                    pending
-                ))
-                .await;
+                // One missing collector must not take the agent down.
+                self.readiness_tracker
+                    .write()
+                    .await
+                    .stop_expecting_pending();
 
                 return Ok(false);
             }

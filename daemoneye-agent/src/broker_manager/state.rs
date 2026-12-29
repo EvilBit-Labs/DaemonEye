@@ -115,6 +115,12 @@ impl CollectorReadinessTracker {
             .all(|id| self.ready_collectors.contains(id))
     }
 
+    /// Stop expecting the collectors that have not reported ready.
+    pub(super) fn stop_expecting_pending(&mut self) {
+        let ready = &self.ready_collectors;
+        self.expected_collectors.retain(|id| ready.contains(id));
+    }
+
     /// Get the list of collectors that haven't reported ready yet.
     pub(super) fn pending_collectors(&self) -> Vec<&str> {
         self.expected_collectors
