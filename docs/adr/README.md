@@ -24,3 +24,4 @@ This directory continues that sequence rather than restarting it, so an ADR numb
 | [0014](0014-a-cycle-evaluates-its-own-window.md)                       | A detection cycle evaluates the rows its own window covers           | accepted | 2026-10-10 |
 | [0015](0015-delivery-state-is-independent-of-the-detection-cursor.md)  | Delivery state is independent of the detection cursor                | accepted | 2026-10-12 |
 | [0016](0016-the-ledger-commits-what-procmond-records.md)               | The ledger commits what procmond records                             | accepted | 2026-11-28 |
+| [0017](0017-the-cli-reaches-the-agent-over-ipc.md)                     | The CLI reaches the agent over IPC and opens no store                | accepted | 2026-12-28 |
