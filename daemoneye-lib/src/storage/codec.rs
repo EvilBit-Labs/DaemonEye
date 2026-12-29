@@ -3,8 +3,8 @@
 //! Two concerns live here:
 //!
 //! 1. [`TsSeqKey`] — the primary-key codec: a fixed-width 16-byte big-endian
-//!    encoding of `(ts_ms: u64, seq: u32)` plus 4 reserved bytes (per spec
-//!    §11.7.8 `RowKey`). Big-endian layout makes a raw byte comparison equal a
+//!    encoding of `(ts_ms: u64, seq: u32)` plus 4 reserved bytes (see
+//!    `docs/src/technical/core-monitoring.md`, "Row key encoding"). Big-endian layout makes a raw byte comparison equal a
 //!    numeric comparison, so [`redb::Key::compare`] is a cheap slice compare.
 //!    The key is unique (via `seq`: the cycle's row index, or one above the highest stored
 //!    at that millisecond when a row already holds it) and roughly time-ordered, not globally
