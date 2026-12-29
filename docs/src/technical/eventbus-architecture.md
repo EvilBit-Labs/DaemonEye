@@ -135,7 +135,7 @@ broker:
   socket_path: /run/daemoneye/eventbus.sock
 ```
 
-The default is `daemoneye-eventbus.sock` in the agent's data directory, or `\\.\pipe\daemoneye-eventbus` on Windows. For socket path limits see [Unix path length](ipc.md#unix-path-length). The broker accepts up to 100 connections; `broker.max_connections` and `broker.message_buffer_size` are not passed to it.
+The default is `daemoneye-eventbus.sock` in the agent's data directory, or `\\.\pipe\daemoneye-eventbus` on Windows. For socket path limits see [Unix path length](ipc.md#unix-path-length). The broker's connection limit is 100, and accept attempts that time out are wrongly counted against it ([#439](https://github.com/EvilBit-Labs/DaemonEye/issues/439)); `broker.max_connections` and `broker.message_buffer_size` are not passed to it.
 
 `DaemoneyeBroker::statistics` returns messages published, messages delivered, active subscribers, active topics and uptime.
 
