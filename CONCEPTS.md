@@ -6,7 +6,7 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 
 ### Relationships
 
-The agent reaches a collector over the **Eventbus** (the live single-host path, used by procmond) or, for SDK collectors, over the **Interprocess transport**. The operator CLI is designed to talk to the agent over the Interprocess transport — as a client of the agent, not a collector endpoint; that client is planned (#91), not built. Before sending **Detection tasks** to a collector, the agent performs **Capability negotiation** to learn which monitoring domains that collector supports.
+The agent reaches a collector over the **Eventbus** (the single-host path designed for procmond; delivery from a socket client such as procmond is planned, #436) or, for SDK collectors, over the **Interprocess transport**. The operator CLI is designed to talk to the agent over the Interprocess transport — as a client of the agent, not a collector endpoint; that client is planned (#91), not built. Before sending **Detection tasks** to a collector, the agent performs **Capability negotiation** to learn which monitoring domains that collector supports.
 
 ### Collector
 
@@ -18,7 +18,7 @@ The exchange in which the agent learns a collector's supported monitoring domain
 
 ### Eventbus
 
-The broker-based message transport that carries agent↔collector RPC (task dispatch, health, config, registration) on a single host. It is the live path for the built-in collector. Distinct from the Interprocess transport, which serves SDK collectors and the CLI.
+The broker-based message transport that carries agent↔collector RPC (task dispatch, health, config, registration) on a single host. It is the designed path for the built-in collector: in-process delivery works today, and the broker does not yet read what a socket client sends (#436). Distinct from the Interprocess transport, which serves SDK collectors and the CLI.
 
 ### Interprocess transport
 
@@ -32,7 +32,7 @@ A unit of collection work the agent sends to a collector, naming a monitoring do
 
 ### Event store
 
-The agent-managed redb database of collected telemetry — `processes.events` and its sibling tables (scans, detection rules, alerts, alert deliveries). The agent is the single writer and the detection engine reads it; the operator CLI reaches it only through the agent over IPC and never opens it. Distinct from the procmond-owned audit ledger, which is write-only forensic provenance, not queryable telemetry.
+The agent-managed redb database of collected telemetry — `processes.events` and its sibling tables (scans, detection rules, alerts, alert deliveries). The agent is the single writer and the detection engine reads it; the operator CLI is designed to reach it only through the agent over IPC and never open it (ADR-0017); today's CLI still opens the file given by `--database` (#91). Distinct from the procmond-owned audit ledger, which is write-only forensic provenance, not queryable telemetry.
 
 ### Audit ledger
 

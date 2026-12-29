@@ -4,7 +4,7 @@ This page holds the numbered requirements for DaemonEye core monitoring. GitHub 
 
 Each requirement carries one status:
 
-- `Status: Implemented` means the code for it exists. It does not claim that the three binaries are wired together end to end; that work is #63. In particular, a working collection path from the procmond binary into the agent's event store is not confirmed: procmond's RPC handler refuses the task request the agent sends (#431).
+- `Status: Implemented` means the code for it exists. It does not claim that the three binaries are wired together end to end; that work is #63. In particular, the collection path from the procmond binary into the agent's event store does not work today: the agent's broker does not read what a socket client sends (#436), and procmond's RPC handler would refuse the task request the agent sends (#431).
 - `Status: Planned (#n)` means the main part is not built, and the issue tracks it.
 - `Status: Not built (post-v1.0)` means the requirement is outside v1.0.
 
@@ -60,7 +60,7 @@ macOS and Windows report the on-disk state of R2.6 as unknown, and the fuzzy-has
 
 **User Story:** As a threat hunter, I want to execute SQL-based detection rules against process data, so that I can identify suspicious patterns and behaviors using flexible queries.
 
-Status: Implemented
+Status: Implemented, with one exception: while no collector has registered a schema, a rule containing a subquery loads and waits deferred; it is refused once a catalog exists (R3.2)
 
 Rules currently read one table, so joins are refused at load, and rejected rules (R3.5) are not written to the audit ledger.
 
@@ -197,7 +197,7 @@ Components log through `tracing` and detection emits some tracing metrics today,
 
 **User Story:** As a system architect, I want a reusable collector-core framework that enables multiple collection components, so that I can extend monitoring capabilities across different domains while maintaining shared infrastructure.
 
-Status: Implemented
+Status: Implemented, except R11.4: the runtime does not call a source's `stop()` or `health_check()` and does not wait for tasks a source spawns
 
 #### Acceptance Criteria
 
@@ -291,7 +291,7 @@ Status: Not built (post-v1.0)
 
 **User Story:** As a security analyst, I want to write detection rules in SQL, so that I can use my existing query skills without learning a proprietary rule language.
 
-Status: Implemented
+Status: Implemented, with the same deferred-load exception for subqueries as Requirement 3 (R17.3)
 
 See the [SQL dialect reference](technical/sql-dialect-reference.md).
 
@@ -325,7 +325,7 @@ The planner, task protocol, conformance vectors, renewal and collector-side eval
 
 **User Story:** As a system architect, I want collectors to advertise their schemas and capabilities, so that the query planner can make sound pushdown decisions.
 
-Status: Implemented
+Status: Implemented on the agent side. `procmond` sends no schema descriptor yet, because its registration is not sent (#436), so R19.1 is unmet for the built-in collector
 
 Showing unhealthy rules to an operator (R19.4) depends on the CLI (#91).
 

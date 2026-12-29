@@ -38,7 +38,7 @@ With `--compute-hashes`, `procmond` computes a SHA-256 hash of each process's ex
 
 Status: Implemented
 
-A detection rule is one restricted SQL `SELECT`, parsed with `sqlparser` (`GenericDialect`), checked when it is loaded and run by Apache DataFusion over redb table providers (ADR-0006, [ADR-0018](../../adr/0018-detection-rules-are-written-in-restricted-sql.md)). The pipeline is described in [Query Pipeline](query-pipeline.md) and the accepted syntax in the [SQL Dialect Reference](sql-dialect-reference.md).
+A detection rule is one restricted SQL `SELECT`, parsed with `sqlparser` (`GenericDialect`), checked when it is loaded and run by Apache DataFusion over redb table providers (ADR-0006, [ADR-0018](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0018-detection-rules-are-written-in-restricted-sql.md)). The pipeline is described in [Query Pipeline](query-pipeline.md) and the accepted syntax in the [SQL Dialect Reference](sql-dialect-reference.md).
 
 ## Alert Generation and Delivery
 
@@ -46,13 +46,13 @@ Status: Implemented
 
 An alert carries an id, severity, title, description, rule id, the process record it matched, a timestamp, a deduplication key, context and a completeness marker (`Alert` in `daemoneye-lib/src/models/alert.rs`). The default deduplication key is `severity:rule_id:title`.
 
-Alerts are stored first and delivered from the stored record by one worker per sink, with retry, a circuit breaker and a dead-letter queue. Sinks, deduplication, configuration and health fields are described in [Alert Delivery](alert-delivery.md); the decision is [ADR-0015](../../adr/0015-delivery-state-is-independent-of-the-detection-cursor.md).
+Alerts are stored first and delivered from the stored record by one worker per sink, with retry, a circuit breaker and a dead-letter queue. Sinks, deduplication, configuration and health fields are described in [Alert Delivery](alert-delivery.md); the decision is [ADR-0015](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0015-delivery-state-is-independent-of-the-detection-cursor.md).
 
 ## Event Store
 
 Status: Implemented
 
-The agent keeps events, rules, alerts and delivery state in one redb file that it alone writes (`daemoneye-lib/src/storage/`). The CLI opens no store ([ADR-0017](../../adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Record values (processes, rules, alerts, deliveries, scans) are a one-byte codec version followed by postcard bytes; watermarks, the cursor and the schema version are bare integers.
+The agent keeps events, rules, alerts and delivery state in one redb file that it alone writes (`daemoneye-lib/src/storage/`). By design the CLI opens no store ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)); today's CLI still opens the file given by `--database` ([#91](https://github.com/EvilBit-Labs/DaemonEye/issues/91)). Record values (processes, rules, alerts, deliveries, scans) are a one-byte codec version followed by postcard bytes; watermarks, the cursor and the schema version are bare integers.
 
 | Table                       | Key                                       | Value                                                      |
 | --------------------------- | ----------------------------------------- | ---------------------------------------------------------- |
@@ -134,7 +134,7 @@ Retention sweeps are a separate path: they delete expired buckets without export
 
 Status: Implemented
 
-procmond writes the audit ledger in its own redb file ([ADR-0016](../../adr/0016-the-ledger-commits-what-procmond-records.md)).
+procmond writes the audit ledger in its own redb file ([ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md)).
 
 | Table               | Key                | Value                                              |
 | ------------------- | ------------------ | -------------------------------------------------- |
@@ -157,7 +157,7 @@ These budgets are targets for a reference host, not hard bounds. Resident memory
 | Database writes     | Over 1,000 records per second   |
 | Alert latency       | Under 100 ms per rule           |
 
-Detection memory has been measured on macOS/aarch64 only. With one hourly bucket in the query window, the shape the agent normally runs, peak resident size was 31 to 33 MiB and three rules took about 3 ms per cycle. Scanning a full 168-bucket retention window took about 155 ms per cycle and peaked at about 112 to 146 MiB. Method and caveats: [full-retention memory characterization](../../decisions/2026-10-08-t6-full-retention-memory.md).
+Detection memory has been measured on macOS/aarch64 only. With one hourly bucket in the query window, the shape the agent normally runs, peak resident size was 31 to 33 MiB and three rules took about 3 ms per cycle. Scanning a full 168-bucket retention window took about 155 ms per cycle and peaked at about 112 to 146 MiB. Method and caveats: [full-retention memory characterization](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/decisions/2026-10-08-t6-full-retention-memory.md).
 
 ## Failure Handling
 

@@ -8,9 +8,9 @@ Every code change needs tests. Tests run with [cargo-nextest](https://nexte.st/)
 mise exec -- cargo nextest run --profile ci --all-features
 ```
 
-A local `cargo test --workspace` is not equivalent: it covers one OS and default features only, so it misses feature-gated and platform `cfg` code. See [GOTCHAS.md §1.1](../../GOTCHAS.md#11-local-cargo-test-does-not-match-ci).
+A local `cargo test --workspace` is not equivalent: it covers one OS and default features only, so it misses feature-gated and platform `cfg` code. See [GOTCHAS.md §1.1](https://github.com/EvilBit-Labs/DaemonEye/blob/main/GOTCHAS.md#11-local-cargo-test-does-not-match-ci).
 
-The [CI workflow](../../.github/workflows/ci.yml) runs on pull requests and pushes to `main`:
+The [CI workflow](https://github.com/EvilBit-Labs/DaemonEye/blob/main/.github/workflows/ci.yml) runs on pull requests and pushes to `main`:
 
 | Job                   | Runner                                     | What it does                               |
 | --------------------- | ------------------------------------------ | ------------------------------------------ |
@@ -44,7 +44,7 @@ Set `NO_COLOR=1 TERM=dumb` when output must be stable.
 
 ## Nextest profiles
 
-Profiles are in [`.config/nextest.toml`](../../.config/nextest.toml).
+Profiles are in [`.config/nextest.toml`](https://github.com/EvilBit-Labs/DaemonEye/blob/main/.config/nextest.toml).
 
 | Profile    | Fail fast | Retries | Slow-test limit                 | Used by          |
 | ---------- | --------- | ------- | ------------------------------- | ---------------- |
@@ -70,7 +70,7 @@ The workspace denies `unwrap_used` and `panic`, and `clippy -- -D warnings` also
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 ```
 
-Keep it on new test modules and do not remove it from existing ones. See [GOTCHAS.md §1.2](../../GOTCHAS.md#12-clippyexpect_used-is-denied-in-production-code).
+Keep it on new test modules and do not remove it from existing ones. See [GOTCHAS.md §1.2](https://github.com/EvilBit-Labs/DaemonEye/blob/main/GOTCHAS.md#12-clippyexpect_used-is-denied-in-production-code).
 
 ## Snapshot tests
 
@@ -115,7 +115,7 @@ mise exec -- cargo bench -p daemoneye-lib --bench database_operations -- --basel
 
 `just measure-detection-memory` (Unix) runs the full-retention memory measurement, which is a set of ignored tests, not a criterion benchmark.
 
-Benchmarks do not run on pull requests, because shared runners are too noisy ([GOTCHAS.md §3.1](../../GOTCHAS.md#31-benchmarks-dont-run-on-prs)). The [benchmarks workflow](../../.github/workflows/benchmarks.yml) is started by hand. It runs the `procmond` suites and fails on a regression above 20%, and a second job runs `procmond`'s ignored load tests.
+Benchmarks do not run on pull requests, because shared runners are too noisy ([GOTCHAS.md §3.1](https://github.com/EvilBit-Labs/DaemonEye/blob/main/GOTCHAS.md#31-benchmarks-dont-run-on-prs)). The [benchmarks workflow](https://github.com/EvilBit-Labs/DaemonEye/blob/main/.github/workflows/benchmarks.yml) is started by hand. It runs the `procmond` suites and fails on a regression above 20%, and a second job runs `procmond`'s ignored load tests.
 
 ## Coverage
 
@@ -129,4 +129,4 @@ just coverage-summary # terminal output
 
 These recipes use nextest with the `coverage` profile and default features. CI runs `cargo llvm-cov --all-features`.
 
-The targets in [`codecov.yml`](../../codecov.yml) are 80% for the project and 70% for changed lines. `just coverage-check`, part of `just ci-check`, enforces only a floor of 9.7% of lines.
+The targets in [`codecov.yml`](https://github.com/EvilBit-Labs/DaemonEye/blob/main/codecov.yml) are 80% for the project and 70% for changed lines. `just coverage-check`, part of `just ci-check`, enforces only a floor of 9.7% of lines.

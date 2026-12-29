@@ -1,6 +1,6 @@
 # Alert Delivery
 
-An alert the agent raises is normally stored first and delivered from the stored record; if storing it fails, it is sent once to local sinks only and marked `not_persisted` (see Persistence and health). One worker per configured sink retries transient failures, trips a circuit breaker when a sink stays down, parks what it cannot deliver in a dead-letter queue, and records every attempt in the `alert_deliveries` table. The detection cursor never waits for delivery ([ADR-0015](../../adr/0015-delivery-state-is-independent-of-the-detection-cursor.md)).
+An alert the agent raises is normally stored first and delivered from the stored record; if storing it fails, it is sent once to local sinks only and marked `not_persisted` (see Persistence and health). One worker per configured sink retries transient failures, trips a circuit breaker when a sink stays down, parks what it cannot deliver in a dead-letter queue, and records every attempt in the `alert_deliveries` table. The detection cursor never waits for delivery ([ADR-0015](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0015-delivery-state-is-independent-of-the-detection-cursor.md)).
 
 ## Sinks
 

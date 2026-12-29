@@ -4,12 +4,12 @@
 
 Read these before writing code:
 
-- [AGENTS.md](../../AGENTS.md): rules for contributors and AI assistants.
-- [CODING_STANDARDS.md](../../CODING_STANDARDS.md): defect classes that code must avoid.
-- [REVIEW.md](../../REVIEW.md): review policy.
-- [GOTCHAS.md](../../GOTCHAS.md): known traps.
+- [AGENTS.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/AGENTS.md): rules for contributors and AI assistants.
+- [CODING_STANDARDS.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/CODING_STANDARDS.md): defect classes that code must avoid.
+- [REVIEW.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/REVIEW.md): review policy.
+- [GOTCHAS.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/GOTCHAS.md): known traps.
 
-Planned work is tracked in [GitHub issues](https://github.com/EvilBit-Labs/DaemonEye/issues). Report bugs and request features with the issue templates. Report vulnerabilities as described in [SECURITY.md](../../SECURITY.md), not in a public issue.
+Planned work is tracked in [GitHub issues](https://github.com/EvilBit-Labs/DaemonEye/issues). Report bugs and request features with the issue templates. Report vulnerabilities as described in [SECURITY.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/SECURITY.md), not in a public issue.
 
 ## Setup
 
@@ -46,18 +46,18 @@ Run `just ci-check` before opening a pull request. To build this book, install `
 
 ## Pre-commit hooks
 
-The hooks in [`.pre-commit-config.yaml`](../../.pre-commit-config.yaml) run on each commit:
+The hooks in [`.pre-commit-config.yaml`](https://github.com/EvilBit-Labs/DaemonEye/blob/main/.pre-commit-config.yaml) run on each commit:
 
 - File checks: size, case and Windows filename conflicts, merge markers, JSON, TOML, YAML and XML syntax, line endings, VCS permalinks.
 - Rust: `fmt`, `clippy`, `cargo check`, build.
 - Manifests: `cargo-sort`, `cargo-machete`, `cargo-audit`.
 - `actionlint` for workflows, `shellcheck` for shell scripts, `mdformat` for Markdown.
 
-Some hooks rewrite files and abort the commit; stage the result and commit again ([GOTCHAS.md §1.3](../../GOTCHAS.md#13-pre-commit-hooks-rewrite-files-and-abort-the-commit)). Export `PROTOC` and run `git commit` directly, not under `mise exec` ([GOTCHAS.md §1.5](../../GOTCHAS.md#15-run-git-commit-directly-with-protoc-exported-never-under-mise-exec)).
+Some hooks rewrite files and abort the commit; stage the result and commit again ([GOTCHAS.md §1.3](https://github.com/EvilBit-Labs/DaemonEye/blob/main/GOTCHAS.md#13-pre-commit-hooks-rewrite-files-and-abort-the-commit)). Export `PROTOC` and run `git commit` directly, not under `mise exec` ([GOTCHAS.md §1.5](https://github.com/EvilBit-Labs/DaemonEye/blob/main/GOTCHAS.md#15-run-git-commit-directly-with-protoc-exported-never-under-mise-exec)).
 
 ## Commits
 
-Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope, as described in [the commit message style](../../.github/commit-instructions.md):
+Use [Conventional Commits](https://www.conventionalcommits.org/) with a scope, as described in [the commit message style](https://github.com/EvilBit-Labs/DaemonEye/blob/main/.github/commit-instructions.md):
 
 ```text
 fix(alerting): keep the delivery row when a sink times out
@@ -108,12 +108,12 @@ If signing fails:
 
 1. Create a feature branch from `main`. Do not commit to `main`.
 2. Make the change, with tests and documentation updates.
-3. Open a pull request with a Conventional Commit title; a merge check enforces it. Disclose any AI tools used, as required by the [AI usage policy](../../AI_POLICY.md).
+3. Open a pull request with a Conventional Commit title; a merge check enforces it. Disclose any AI tools used, as required by the [AI usage policy](https://github.com/EvilBit-Labs/DaemonEye/blob/main/AI_POLICY.md).
 4. CI must pass: `quality`, `test`, the three `test-cross-platform` jobs, `coverage` and `DCO`. The branch can be at most 3 commits behind `main`.
 5. The maintainer reviews the change. CodeRabbit is the primary review tool.
-6. A human maintainer merges through the Mergify queue (`/queue`), which squashes. AI assistants never merge ([GOTCHAS.md §3.3](../../GOTCHAS.md#33-merges-go-through-mergify-by-a-human)).
+6. A human maintainer merges through the Mergify queue (`/queue`), which squashes. AI assistants never merge ([GOTCHAS.md §3.3](https://github.com/EvilBit-Labs/DaemonEye/blob/main/GOTCHAS.md#33-merges-go-through-mergify-by-a-human)).
 
-Contributions are licensed under [Apache 2.0](../../LICENSE).
+Contributions are licensed under [Apache 2.0](https://github.com/EvilBit-Labs/DaemonEye/blob/main/LICENSE).
 
 ## Contribution checklists
 
@@ -135,7 +135,7 @@ There is no supported way for an operator to load rules yet (#91).
 
 Files: `daemoneye-cli/src/main.rs`, `daemoneye-lib/src/config.rs`, `daemoneye-cli/tests/cli.rs`.
 
-The CLI is to reach the agent over IPC only ([ADR-0017](../adr/0017-the-cli-reaches-the-agent-over-ipc.md)), so add no new database access to it.
+The CLI is to reach the agent over IPC only ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)), so add no new database access to it.
 
 - [ ] Update the clap derive structures.
 - [ ] Add configuration handling in `daemoneye-lib`.

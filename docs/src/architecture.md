@@ -65,8 +65,8 @@ flowchart LR
 
     P --> W
     W --> L
-    P -->|registration, heartbeats, process events| B
-    B -->|begin monitoring| P
+    P -.->|registration, heartbeats, process events, issue 436| B
+    B -.->|begin monitoring, issue 436| P
     D -->|collection request, unanswered| B
     P -.->|process records, issue 431| D
     D -->|ingest and query| E
@@ -97,7 +97,7 @@ The stages below are implemented in the agent, but receive no collected process 
 
 Status: Implemented
 
-The agent commits collected rows to the event store before evaluating them. Each cycle runs the eligible rules with DataFusion over redb table providers (ADR-0006), across the window of rows that cycle covers ([ADR-0014](../adr/0014-a-cycle-evaluates-its-own-window.md)). See the [query pipeline](technical/query-pipeline.md) and [ADR-0018](../adr/0018-detection-rules-are-written-in-restricted-sql.md).
+The agent commits collected rows to the event store before evaluating them. Each cycle runs the eligible rules with DataFusion over redb table providers (ADR-0006), across the window of rows that cycle covers ([ADR-0014](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0014-a-cycle-evaluates-its-own-window.md)). See the [query pipeline](technical/query-pipeline.md) and [ADR-0018](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0018-detection-rules-are-written-in-restricted-sql.md).
 
 The agent loads the rules already persisted in the event store. There is no supported way for an operator to add one yet ([#91](https://github.com/EvilBit-Labs/daemoneye/issues/91)).
 
@@ -105,7 +105,7 @@ The agent loads the rules already persisted in the event store. There is no supp
 
 Status: Implemented
 
-An alert and its per-sink delivery rows are stored before anything is sent, then one worker per sink delivers from those rows ([ADR-0015](../adr/0015-delivery-state-is-independent-of-the-detection-cursor.md)). With no sinks configured, alerts go to standard output as JSON. Stored alerts are also announced on `events.alert.new` in masked form. See [alert delivery](technical/alert-delivery.md).
+An alert and its per-sink delivery rows are stored before anything is sent, then one worker per sink delivers from those rows ([ADR-0015](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0015-delivery-state-is-independent-of-the-detection-cursor.md)). With no sinks configured, alerts go to standard output as JSON. Stored alerts are also announced on `events.alert.new` in masked form. See [alert delivery](technical/alert-delivery.md).
 
 ## Stores
 
@@ -122,15 +122,15 @@ Both stores are redb files.
 
 Two defects affect the event store path. `procmond` and the agent default to the same database file, which `procmond` opens at startup ([#429](https://github.com/EvilBit-Labs/daemoneye/issues/429)). The agent overrides `database.path` from configuration with its `--database` default ([#428](https://github.com/EvilBit-Labs/daemoneye/issues/428)).
 
-A schema change is handled by a version tag and export-then-rebuild; there are no migrations. See [core monitoring](technical/core-monitoring.md).
+The store carries a schema version tag and there are no migrations. Today an agent that finds a different version refuses to start; the export-then-rebuild path exists as a library function that no binary calls. See [core monitoring](technical/core-monitoring.md).
 
-The ledger is a BLAKE3 hash chain and RFC 6962 Merkle tree with Ed25519-signed checkpoints, written only by `procmond` ([ADR-0016](../adr/0016-the-ledger-commits-what-procmond-records.md)). Agent and CLI actions are not ledger entries. It is local evidence of alteration: someone with root who holds the signing key can rewrite it consistently, and only a checkpoint kept off the host detects that, for the history it covers.
+The ledger is a BLAKE3 hash chain and RFC 6962 Merkle tree with Ed25519-signed checkpoints, written only by `procmond` ([ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md)). Agent and CLI actions are not ledger entries. It is local evidence of alteration: someone with root who holds the signing key can rewrite it consistently, and only a checkpoint kept off the host detects that, for the history it covers.
 
 ## CLI access
 
 Status: Planned (#91)
 
-By design, `daemoneye-cli` opens neither store. Every command is a request to the agent over local protobuf IPC with CRC32C framing ([ADR-0017](../adr/0017-the-cli-reaches-the-agent-over-ipc.md), [IPC](technical/ipc.md)). The command groups are described in [operator workflows](operator-workflows.md).
+By design, `daemoneye-cli` opens neither store. Every command is a request to the agent over local protobuf IPC with CRC32C framing ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md), [IPC](technical/ipc.md)). The command groups are described in [operator workflows](operator-workflows.md).
 
 Today the CLI opens the database file (`--database`), prints record counts and a health line, and exits. The agent already listens on its CLI socket (`/var/run/daemoneye/agent-cli.sock` on Unix), but the handler is a placeholder that returns an empty success.
 

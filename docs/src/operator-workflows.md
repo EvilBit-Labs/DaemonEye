@@ -1,6 +1,6 @@
 # Operator Workflows
 
-These are the intended operator journeys for v1.0, and none of the `daemoneye-cli` subcommands shown here exist yet. By design the CLI is the single console for investigation and management, and it reaches the agent over IPC only and opens no database ([ADR-0017](../adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Today's `daemoneye-cli` is a stub that opens the event store directly and prints record counts; moving it to IPC is part of #91.
+These are the intended operator journeys for v1.0, and none of the `daemoneye-cli` subcommands shown here exist yet. By design the CLI is the single console for investigation and management, and it reaches the agent over IPC only and opens no database ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Today's `daemoneye-cli` is a stub that opens the event store directly and prints record counts; moving it to IPC is part of #91.
 
 All command output is to support human, JSON and CSV formats and respect `NO_COLOR` and `TERM=dumb`.
 
@@ -40,7 +40,7 @@ event store      ok         —        4,812 processes
 overall          ● healthy
 ```
 
-A failed install or start gives an actionable error (missing privilege, bad configuration path) and a non-zero exit. procmond is to record its privilege changes in its audit ledger. The agent does not write that ledger ([ADR-0016](../adr/0016-the-ledger-commits-what-procmond-records.md)), and how the agent's privilege drop gets recorded is an open question tracked in #193.
+A failed install or start gives an actionable error (missing privilege, bad configuration path) and a non-zero exit. procmond is to record its privilege changes in its audit ledger. The agent does not write that ledger ([ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md)), and how the agent's privilege drop gets recorded is an open question tracked in #193.
 
 What exists today: the agent runs in the foreground and shuts down on Ctrl+C. It has no service flags, and its privilege drop is a stub that leaves it running with the privileges it started with (#193). procmond records the privileges it detects in the ledger but drops none.
 
@@ -128,7 +128,7 @@ $ daemoneye-cli audit prove --seq 4821
 proof: ✓ entry 4821 included under head#12904
 ```
 
-A failed verification is loud. A passing one shows internal consistency, which is not proof of integrity: someone with root who holds the signing key can rewrite the whole ledger consistently. The output must say so, and `verify` must accept a trusted checkpoint kept off the host and a trusted key id ([ADR-0016](../adr/0016-the-ledger-commits-what-procmond-records.md) states what each one detects).
+A failed verification is loud. A passing one shows internal consistency, which is not proof of integrity: someone with root who holds the signing key can rewrite the whole ledger consistently. The output must say so, and `verify` must accept a trusted checkpoint kept off the host and a trusted key id ([ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md) states what each one detects).
 
 What exists today: procmond writes the ledger when connected to the broker, and `daemoneye-lib` has the verify, prove and checkpoint export functions. No command or IPC request calls them. The ledger holds only what procmond observes and does; rule, alert, bundle and configuration changes made through the agent or CLI are not ledger entries.
 
@@ -153,9 +153,9 @@ Status: Planned (#420)
 The operator distributes rules and configuration to an air-gapped host.
 
 1. Run **bundle import** on the bundle file.
-2. DaemonEye verifies the signature against configured trusted keys and rejects an unsigned or invalid bundle with the reason.
+2. DaemonEye verifies the signature against trusted public keys and rejects an unsigned or invalid bundle with the reason. The keys are provisioned at install time in a root-owned file that only root can write, so adding or removing a key is a privileged action.
 3. It summarizes the changes and conflicts. The operator resolves each conflict, or passes `--yes` to apply the configured default policy.
-4. The bundle is applied atomically; a failure part-way rolls everything back. Imported rules are re-validated and any that fail are flagged unhealthy.
+4. The bundle is applied atomically; a failure part-way rolls everything back. Imported rules are re-validated and any that fail are flagged unhealthy. The import and the changes it made are recorded in the audit ledger.
 
 ## Manage configuration
 

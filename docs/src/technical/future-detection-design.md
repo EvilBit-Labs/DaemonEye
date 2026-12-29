@@ -2,7 +2,7 @@
 
 Status: Not built (post-v1.0)
 
-No detection rule can use anything described on this page. [ADR-0018](../../adr/0018-detection-rules-are-written-in-restricted-sql.md) keeps the v1.0 rule language to a restricted `SELECT`; see the [SQL dialect reference](sql-dialect-reference.md) for what loads today. These designs are kept so the reasoning is not lost, and each would need its own decision before it is built.
+No detection rule can use anything described on this page. [ADR-0018](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0018-detection-rules-are-written-in-restricted-sql.md) keeps the v1.0 rule language to a restricted `SELECT`; see the [SQL dialect reference](sql-dialect-reference.md) for what loads today. These designs are kept so the reasoning is not lost, and each would need its own decision before it is built.
 
 Every SQL example below uses `JOIN`, which the planner refuses today. Bounded-memory joins over redb-backed tables are a prerequisite for every design here except rule lifecycle. The example table and column names are proposals.
 
@@ -135,7 +135,7 @@ WHERE pe.imports LIKE '%CreateRemoteThread%';
 
 **Open questions.**
 
-- Detection evaluates a fixed window per cycle ([ADR-0014](../../adr/0014-a-cycle-evaluates-its-own-window.md)). Does a rule wait for a requested result, or match in a later cycle? What happens to late results?
+- Detection evaluates a fixed window per cycle ([ADR-0014](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0014-a-cycle-evaluates-its-own-window.md)). Does a rule wait for a requested result, or match in a later cycle? What happens to late results?
 - What stops cascades and feedback loops from requesting analysis without end? The design names rate limits and no depth limit.
 - Requests deepen observation only. How is it verified that an on-demand collector leaves no host-visible artifact?
 - Analysis of a process that has already exited returns nothing. Is that a miss or an error?

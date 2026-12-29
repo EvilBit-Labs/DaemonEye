@@ -4,7 +4,7 @@
 
 DaemonEye implements a sophisticated **SQL-to-IPC Translation** pipeline that allows operators to write complex SQL detection rules while maintaining strict security boundaries and optimal performance. This document explains how the query pipeline works and the limitations of the supported SQL dialect.
 
-> This page is an operator-facing overview. The language decision is [ADR-0018](../../adr/0018-detection-rules-are-written-in-restricted-sql.md); the table layout is in [Event Store](core-monitoring.md#event-store).
+> This page is an operator-facing overview. The language decision is [ADR-0018](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0018-detection-rules-are-written-in-restricted-sql.md); the table layout is in [Event Store](core-monitoring.md#event-store).
 
 ## Query Pipeline Architecture
 
@@ -77,7 +77,7 @@ Two findings stay open.
 
 ## Supported SQL Dialect
 
-A rule is one `SELECT` over one table with a `WHERE` of comparisons, `AND`/`OR`/`NOT`, `LIKE`, `IN`, `BETWEEN`, `IS NULL` and exactly seven functions: `hex`, `instr`, `length`, `like`, `match`, `regexp`, `unhex`. Everything else, named or not, is refused when the rule is loaded, and the rejection names the construct. Aggregates, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `DISTINCT`, `JOIN`, CTEs, subqueries, set operations and casts are all refused; so is function-like syntax such as `SUBSTR` and `TRIM` that parses to its own grammar rule rather than a function call.
+A rule is one `SELECT` over one table with a `WHERE` of comparisons, `AND`/`OR`/`NOT`, `LIKE`, `IN`, `BETWEEN`, `IS NULL` and exactly seven functions: `hex`, `instr`, `length`, `like`, `match`, `regexp`, `unhex`. Everything else, named or not, is refused when the rule is loaded, and the rejection names the construct. One exception: a subquery within the depth limit is refused by the planner, and while no collector has registered a schema the rule loads and waits deferred instead of failing. Aggregates, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `DISTINCT`, `JOIN`, CTEs, subqueries, set operations and casts are all refused; so is function-like syntax such as `SUBSTR` and `TRIM` that parses to its own grammar rule rather than a function call.
 
 The full gate list, the reasons, the column table and worked patterns are in the [SQL Dialect Reference](sql-dialect-reference.md).
 
@@ -190,7 +190,7 @@ WHERE executable_path LIKE '/tmp/%'
 ## Performance Considerations
 
 - **Pushdown and indexes**: a `column op literal` predicate the collector advertises is pushed down; function calls and negations are residuals the agent evaluates over the rows the pushed half admitted. Equality and range predicates on `pid` and `name` are served by per-bucket posting lists; a `LIKE` on `command_line` reads every row in the window. Lead with an indexable predicate.
-- **Windows**: each cycle evaluates only the rows stored since the previous cycle's high-water mark ([ADR-0014](../../adr/0014-a-cycle-evaluates-its-own-window.md)); a rule never rescans retention.
+- **Windows**: each cycle evaluates only the rows stored since the previous cycle's high-water mark ([ADR-0014](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0014-a-cycle-evaluates-its-own-window.md)); a rule never rescans retention.
 - **Bounds**: the executor's memory pool, batch size, partition count and match cap are the `detection.*` fields in [Sizing the executor](#sizing-the-executor); a rule that trips `max_matches_per_rule` is truncated and its alert marked partial.
 - **Latency guard**: a measured pattern execution over `detection.pattern_latency_threshold_ms` disables the rule until an operator reloads it.
 

@@ -1,6 +1,6 @@
 # Security Design
 
-This page states DaemonEye's security design and how much of it is built. Vulnerability reporting is in [SECURITY.md](../../SECURITY.md). Coding rules that protect these properties are in [CODING_STANDARDS.md](../../CODING_STANDARDS.md). Commercial tiers extend this foundation, are sold separately and are not in this repository.
+This page states DaemonEye's security design and how much of it is built. Vulnerability reporting is in [SECURITY.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/SECURITY.md). Coding rules that protect these properties are in [CODING_STANDARDS.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/CODING_STANDARDS.md). Commercial tiers extend this foundation, are sold separately and are not in this repository.
 
 ## Threat model
 
@@ -45,7 +45,7 @@ The agent's drop is a stub that reports success without changing identity. Start
 
 Status: Planned (#91)
 
-The design is that `daemoneye-cli` reaches the agent over IPC only and opens no database ([ADR-0017](../adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Today it opens the database file directly and prints statistics, so it needs file access to that database.
+The design is that `daemoneye-cli` reaches the agent over IPC only and opens no database ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Today it opens the database file directly and prints statistics, so it needs file access to that database.
 
 ### Store separation
 
@@ -67,9 +67,9 @@ The request handler is a placeholder that returns an empty success ([#91](https:
 
 ### Collector event bus
 
-Status: Implemented
+Status: Implemented for the controls below; delivery from a socket client is Planned ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436))
 
-`procmond` and the agent talk through a broker inside the agent. Frames are length-prefixed with a 1 MiB limit and have no CRC. On Unix the socket is `0600`, and a parent directory the broker creates is `0700`.
+`procmond` and the agent are designed to talk through a broker inside the agent. `procmond` can connect, but the broker does not yet read the frames it sends, so nothing crosses this path today. Frames are length-prefixed with a 1 MiB limit and have no CRC. On Unix the socket is `0600`, and a parent directory the broker creates is `0700`.
 
 Client authentication is off: any process that can open the socket can connect ([#432](https://github.com/EvilBit-Labs/DaemonEye/issues/432)). Transport clients are refused subscriptions to restricted and other non-public topics, including `events.alert.new`.
 
@@ -77,7 +77,7 @@ Client authentication is off: any process that can open the socket can connect (
 
 Status: Implemented
 
-The agent mints a token for each collector it spawns and hands it over in an owner-only file. Registration without the matching token is refused, and if the token store cannot be opened every registration is refused. This is the agent's side; `procmond` does not send its registration request yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). Reserved table names, such as `processes`, can be owned only by the collector identity they are reserved for ([ADR-0010](../adr/0010-reserved-table-names-bind-to-an-authenticated-identity.md)). On Windows the token directory's permissions are inherited and not verified.
+The agent mints a token for each collector it spawns and hands it over in an owner-only file. Registration without the matching token is refused, and if the token store cannot be opened every registration is refused. This is the agent's side; `procmond` does not send its registration request yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). Reserved table names, such as `processes`, can be owned only by the collector identity they are reserved for ([ADR-0010](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0010-reserved-table-names-bind-to-an-authenticated-identity.md)). On Windows the token directory's permissions are inherited and not verified.
 
 ## Rule safety
 
@@ -87,7 +87,7 @@ A rule is untrusted input. It is checked when loaded and runs in a session that 
 
 Status: Implemented
 
-The rule is parsed with `sqlparser` (`GenericDialect`, with a recursion limit) and its whole syntax tree is checked. It must be one `SELECT`. Function calls outside `hex`, `instr`, `length`, `like`, `match`, `regexp` and `unhex` are refused, as are casts, aggregates, `GROUP BY`, `HAVING` and subqueries, as is function-like syntax such as `SUBSTR` and `TRIM` that parses to its own syntax node. The planner then refuses any rule it cannot lower ([ADR-0009](../adr/0009-refuse-rules-the-planner-cannot-lower.md), [ADR-0018](../adr/0018-detection-rules-are-written-in-restricted-sql.md)). The accepted language is in the [SQL Dialect Reference](./technical/sql-dialect-reference.md).
+The rule is parsed with `sqlparser` (`GenericDialect`, with a recursion limit) and its whole syntax tree is checked. It must be one `SELECT`. Function calls outside `hex`, `instr`, `length`, `like`, `match`, `regexp` and `unhex` are refused, as are casts, aggregates, `GROUP BY`, `HAVING` and subqueries, as is function-like syntax such as `SUBSTR` and `TRIM` that parses to its own syntax node. A subquery within the depth limit passes this check. The planner then refuses any rule it cannot lower, subqueries included; while no collector has registered a schema there is nothing to plan against, so such a rule loads and waits deferred until one does ([ADR-0009](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0009-refuse-rules-the-planner-cannot-lower.md), [ADR-0018](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0018-detection-rules-are-written-in-restricted-sql.md)). The accepted language is in the [SQL Dialect Reference](./technical/sql-dialect-reference.md).
 
 ### Execution
 
@@ -105,7 +105,7 @@ Rules execute inside the agent process. There is no process or operating-system 
 
 Status: Implemented
 
-`procmond` writes a hash-chained RFC 6962 Merkle ledger to its own file (`audit.ledger_path`, default `/var/lib/daemoneye/audit.redb`, mode `0640`). Agent and CLI actions are not ledger entries. Each collection cycle's recorded events and each `procmond` action (start, privileges detected, config update received, executable-hash drift, clean stop, signing key created or failed) is one entry. Every 64 entries, and at clean stop, a checkpoint records the tree root and is Ed25519-signed (`audit.signing_enabled`, default `true`). The key is `<ledger file name>.key` beside the ledger, mode `0400`, created only for an empty ledger and never regenerated. Design record: [ADR-0016](../adr/0016-the-ledger-commits-what-procmond-records.md).
+`procmond` writes a hash-chained RFC 6962 Merkle ledger to its own file (`audit.ledger_path`, default `/var/lib/daemoneye/audit.redb`, mode `0640`). Agent and CLI actions are not ledger entries. Each collection cycle's recorded events and each `procmond` action (start, privileges detected, config update received, executable-hash drift, clean stop, signing key created or failed) is one entry. Every 64 entries, and at clean stop, a checkpoint records the tree root and is Ed25519-signed (`audit.signing_enabled`, default `true`). The key is `<ledger file name>.key` beside the ledger, mode `0400`, created only for an empty ledger and never regenerated. Design record: [ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md).
 
 **What a verified ledger means.** The ledger is local evidence of alteration. Verification reports the first sequence and the check that fails (entry hash, chain link, sequence gap, Merkle root, checkpoint root, checkpoint signature or checkpoint key), and lists every signing key id with any key change or signed-to-unsigned transition. A clean result means internally consistent, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently under the same key id. Detecting that needs a checkpoint you kept off the host: export one with `export_checkpoint`, store it elsewhere, and pass it to verification as trusted; it covers only the history up to its tree size. A trusted key id detects a ledger rebuilt under a different key or with signing off (and a ledger with no checkpoint), not a same-key rewrite or a rollback. Entries after the last checkpoint are not signed. An inclusion proof binds a leaf to a root; a changed stated total is not always detected.
 
@@ -129,7 +129,7 @@ Status: Planned (#426)
 
 Status: Implemented
 
-Delivery is outbound-only and stored-first ([ADR-0015](../adr/0015-delivery-state-is-independent-of-the-detection-cursor.md)). Configuration never holds a credential: `*_env` fields name environment variables, read when the sink is built. An enabled sink whose variable is missing or empty refuses agent startup. There is no OS keychain integration.
+Delivery is outbound-only and stored-first ([ADR-0015](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0015-delivery-state-is-independent-of-the-detection-cursor.md)). Configuration never holds a credential: `*_env` fields name environment variables, read when the sink is built. An enabled sink whose variable is missing or empty refuses agent startup. There is no OS keychain integration.
 
 The network sinks live in `daemoneye-sinks`, the only crate that links TLS (rustls, TLS 1.2 or later). Certificate verification cannot be turned off, and plain-text transports need an explicit opt-in. Sink settings and trust rules are in [Alert Delivery](./technical/alert-delivery.md).
 
@@ -170,7 +170,7 @@ SHA-1 is not allowed. ssdeep is a similarity signal and is never used as an iden
 
 Status: Implemented
 
-`Cargo.lock` is committed and security-critical dependencies are pinned to exact versions. CI runs `cargo deny check` and `cargo audit`; `deny.toml` bans OpenSSL among other crates. Accepted advisories are listed in [SECURITY.md](../../SECURITY.md).
+`Cargo.lock` is committed and security-critical dependencies are pinned to exact versions. CI runs `cargo deny check` and `cargo audit`; `deny.toml` bans OpenSSL among other crates. Accepted advisories are listed in [SECURITY.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/SECURITY.md).
 
 ### Release provenance and signing
 
