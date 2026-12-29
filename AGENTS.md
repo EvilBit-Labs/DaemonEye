@@ -196,6 +196,8 @@ The dashed line to "External tiers" indicates that `daemoneye-agent`'s outbound 
 
 ## Coding Standards
 
+[CODING_STANDARDS.md](CODING_STANDARDS.md) holds the defect classes code here must avoid. Read it before writing or reviewing code, and update it when a change establishes or retires a rule.
+
 ### Rust Requirements
 
 - **Edition**: Rust 2024 (MSRV: 1.95+)
@@ -498,6 +500,7 @@ pub struct Cli {
 
 ### Code Review
 
+- [REVIEW.md](REVIEW.md) holds this repository's review policy, including what not to flag. Read it before reviewing code, and update it when that policy changes.
 - Primary tool: coderabbit.ai
 - Security focus, performance assessment
 - Single maintainer: UncleSp1d3r
