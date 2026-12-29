@@ -38,7 +38,7 @@ These points come from reading `broker.rs`, `client.rs` and `transport.rs`; they
 
 Status: Implemented
 
-A topic has one to five dot-separated segments of lowercase letters, digits, `-` and `_`. The first segment is `events` or `control`. `system` and `debug` are reserved: `Topic::new` rejects them, so nothing can publish to them today.
+A topic has one to five dot-separated segments of ASCII lowercase letters, ASCII digits, `-` and `_`. The first segment is `events` or `control`. `system` and `debug` are reserved: `Topic::new` rejects them, so nothing can publish to them today.
 
 The code defines the topics below. A definition does not mean that anything publishes on it.
 
@@ -155,7 +155,7 @@ Status: Implemented
 
 ## In-Process Example
 
-A fragment, not a complete program: it assumes `event_bus` is a `DaemoneyeEventBus` built from a running broker (`DaemoneyeEventBus::from_broker`) and that something else publishes process events.
+A fragment, not a complete program: it assumes `event_bus` is a `DaemoneyeEventBus` built with `DaemoneyeEventBus::from_broker`, which starts the broker itself (pass it one that has not been started), and that something else publishes process events.
 
 ```rust,ignore
 let subscription = EventSubscription {

@@ -153,7 +153,7 @@ Status: Planned (#420)
 The operator distributes rules and configuration to an air-gapped host.
 
 1. Run **bundle import** on the bundle file.
-2. DaemonEye verifies the signature against trusted public keys and rejects an unsigned or invalid bundle with the reason. The keys are provisioned at install time in a root-owned file that only root can write, so adding or removing a key is a privileged action.
+2. DaemonEye verifies the signature against trusted public keys and rejects an unsigned or invalid bundle with the reason. The keys are provisioned at install time in a root-owned file that only root can write, under directories that only root can write and with symbolic links refused, so adding or removing a key is a privileged action.
 3. It summarizes the changes and conflicts. The operator resolves each conflict, or passes `--yes` to apply the configured default policy.
 4. The bundle is applied atomically; a failure part-way rolls everything back. Imported rules are re-validated and any that fail are flagged unhealthy. The import and the changes it made are recorded in the audit ledger.
 

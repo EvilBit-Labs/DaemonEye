@@ -1,6 +1,6 @@
 # Inter-Process Communication
 
-DaemonEye has two local transports with different wire formats. The event bus carries all traffic between `procmond` and `daemoneye-agent`. A second transport, built on `interprocess` local sockets with protobuf frames, serves collectors built on `collector-core` and is the designed path for the CLI ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Neither opens a network port.
+DaemonEye has two local transports with different wire formats. The event bus is the designed path for all traffic between `procmond` and `daemoneye-agent`; the broker does not yet read what a socket client sends, so nothing crosses it today ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). A second transport, built on `interprocess` local sockets with protobuf frames, serves collectors built on `collector-core` and is the designed path for the CLI ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Neither opens a network port.
 
 | Property      | Event bus                             | Protobuf transport                                      |
 | ------------- | ------------------------------------- | ------------------------------------------------------- |

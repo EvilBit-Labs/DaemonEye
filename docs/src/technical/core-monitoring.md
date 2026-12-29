@@ -46,7 +46,7 @@ Status: Implemented
 
 An alert carries an id, severity, title, description, rule id, the process record it matched, a timestamp, a deduplication key, context and a completeness marker (`Alert` in `daemoneye-lib/src/models/alert.rs`). The default deduplication key is `severity:rule_id:title`.
 
-Alerts are stored first and delivered from the stored record by one worker per sink, with retry, a circuit breaker and a dead-letter queue. Sinks, deduplication, configuration and health fields are described in [Alert Delivery](alert-delivery.md); the decision is [ADR-0015](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0015-delivery-state-is-independent-of-the-detection-cursor.md).
+Alerts are stored first and delivered from the stored record by one worker per sink, with retry, a circuit breaker and a dead-letter queue. If the store refuses an alert, the agent sends it once to the local sinks only, marked `not_persisted`, with no retry; with no local sink configured it is logged as lost. Sinks, deduplication, configuration and health fields are described in [Alert Delivery](alert-delivery.md); the decision is [ADR-0015](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0015-delivery-state-is-independent-of-the-detection-cursor.md).
 
 ## Event Store
 
