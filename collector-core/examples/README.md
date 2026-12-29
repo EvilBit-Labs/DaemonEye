@@ -9,4 +9,4 @@ Historically this folder tracked busrt proof-of-concepts. The project has fully 
 - Demonstrating graceful startup/shutdown workflows with the new transport
 - Exercising RPC coordination once the protocol is finalized
 
-The examples will land alongside the feature work in `.kiro/specs/daemoneye-core-monitoring/tasks.md`. Until then this directory is intentionally empty.
+Until then this directory is intentionally empty.
