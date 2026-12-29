@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use thiserror::Error;
 use tracing::{info, warn};
+#[cfg(not(unix))]
 use unidirs::Directories;
 
 #[cfg(unix)]
@@ -150,10 +151,27 @@ pub struct AuditConfig {
     pub signing_enabled: bool,
 }
 
+/// A default path under the agent's state directory. The agent's account owns that directory.
+#[macro_export]
+macro_rules! agent_path {
+    ($name:literal) => {
+        concat!("/var/lib/daemoneye/agent/", $name)
+    };
+}
+
+/// A default path under the collectors' state directory. Root owns that directory, so the agent
+/// cannot replace the audit ledger or its key.
+#[macro_export]
+macro_rules! collectors_path {
+    ($name:literal) => {
+        concat!("/var/lib/daemoneye/collectors/", $name)
+    };
+}
+
 impl Default for AuditConfig {
     fn default() -> Self {
         Self {
-            ledger_path: PathBuf::from("/var/lib/daemoneye/audit.redb"),
+            ledger_path: PathBuf::from(collectors_path!("audit.redb")),
             signing_enabled: true,
         }
     }
@@ -731,27 +749,23 @@ pub struct ControlTopicsConfig {
 
 // Default implementation is now derived
 
-/// Default configuration directory for collector configs.
+/// Default directory for the broker's collector configuration files.
 ///
-/// Returns system-wide configuration directory paths for system-level components
-/// (daemoneye-agent and collectors) using `unidirs::ServiceDirs`. User-level components
-/// (daemoneye-cli) should use user-specific directories instead.
-///
-/// Uses platform-aware system-wide directories via `unidirs::ServiceDirs`:
-/// - **Linux**: `/var/lib/evilbitlabs/daemoneye/configs` (via `ServiceDirs`)
-/// - **macOS**: `/Library/Application Support/evilbitlabs/daemoneye/configs` (via `ServiceDirs`)
-/// - **Windows**: `C:\ProgramData\evilbitlabs\daemoneye\configs` (via `ServiceDirs`)
-/// - **Other Unix**: Platform-appropriate system directory (via `ServiceDirs`)
+/// - **Unix**: `/var/lib/daemoneye/agent/configs`, inside the agent's own state directory
+/// - **Windows**: `C:\ProgramData\evilbitlabs\daemoneye\configs` (via `unidirs::ServiceDirs`)
 fn default_config_directory() -> PathBuf {
-    // Use ServiceDirs for system-wide directories (organization, application)
-    let service_dirs = unidirs::ServiceDirs::new("evilbitlabs", "daemoneye");
-
-    // Convert Utf8Path to PathBuf and append "configs"
-    service_dirs
-        .config_dir()
-        .to_path_buf()
-        .join("configs")
-        .into()
+    #[cfg(unix)]
+    {
+        PathBuf::from(agent_path!("configs"))
+    }
+    #[cfg(not(unix))]
+    {
+        unidirs::ServiceDirs::new("evilbitlabs", "daemoneye")
+            .config_dir()
+            .to_path_buf()
+            .join("configs")
+            .into()
+    }
 }
 
 impl Default for AppConfig {
@@ -768,7 +782,7 @@ impl Default for AppConfig {
 impl Default for DatabaseConfig {
     fn default() -> Self {
         Self {
-            path: PathBuf::from("/var/lib/daemoneye/processes.db"),
+            path: PathBuf::from(agent_path!("processes.db")),
             retention_days: 30,
             max_size_mb: None,
             encryption_enabled: false,
@@ -839,13 +853,7 @@ impl Default for BrokerConfig {
 
 /// Determines the default socket path.
 ///
-/// Uses `unidirs::ServiceDirs` to access the system-wide data directory for
-/// system-level components (daemoneye-agent and collectors). The socket is placed
-/// in the data directory rather than runtime directory for persistence across
-/// system restarts.
-///
-/// Platform-specific paths (via `ServiceDirs` `data_dir`, which ignores the organization on Unix):
-/// - **Unix** (Linux and macOS alike): `/var/lib/daemoneye/daemoneye-eventbus.sock`
+/// - **Unix** (Linux and macOS alike): `/var/lib/daemoneye/agent/daemoneye-eventbus.sock`
 /// - **Windows**: Uses named pipes (`\\.\pipe\daemoneye-eventbus`) which don't
 ///   require directory paths
 ///
@@ -861,10 +869,7 @@ impl Default for BrokerConfig {
 fn default_socket_path() -> String {
     #[cfg(unix)]
     {
-        // Use ServiceDirs for system-wide data directory
-        let service_dirs = unidirs::ServiceDirs::new("evilbitlabs", "daemoneye");
-        let data_dir = service_dirs.data_dir();
-        data_dir.join("daemoneye-eventbus.sock").to_string()
+        agent_path!("daemoneye-eventbus.sock").to_owned()
     }
 
     #[cfg(windows)]
@@ -1770,9 +1775,26 @@ mod tests {
         let db_config = DatabaseConfig::default();
         assert_eq!(
             db_config.path,
-            std::path::PathBuf::from("/var/lib/daemoneye/processes.db")
+            std::path::PathBuf::from("/var/lib/daemoneye/agent/processes.db")
         );
         assert_eq!(db_config.retention_days, 30);
+    }
+
+    #[test]
+    fn agent_and_collector_defaults_live_in_separate_directories() {
+        let config = Config::default();
+        let agent = std::path::Path::new("/var/lib/daemoneye/agent");
+        let collectors = std::path::Path::new("/var/lib/daemoneye/collectors");
+
+        assert!(config.database.path.starts_with(agent));
+        assert!(config.audit.ledger_path.starts_with(collectors));
+        #[cfg(unix)]
+        {
+            assert!(std::path::Path::new(&config.broker.socket_path).starts_with(agent));
+            assert!(config.broker.config_directory.starts_with(agent));
+            // macOS allows 103 bytes, the smaller of the two Unix limits.
+            assert!(config.broker.socket_path.len() <= 103);
+        }
     }
 
     #[test]

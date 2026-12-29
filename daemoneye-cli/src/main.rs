@@ -2,6 +2,8 @@
 #![allow(clippy::print_stdout)] // CLI output to user is intentional
 
 use clap::Parser;
+#[cfg(unix)]
+use daemoneye_lib::privilege_check;
 use daemoneye_lib::{config, storage, telemetry};
 
 /// `DaemonEye` CLI interface
@@ -12,7 +14,7 @@ use daemoneye_lib::{config, storage, telemetry};
 struct Cli {
     /// Database path
     #[arg(short = 'd', long = "database", value_name = "PATH")]
-    #[arg(default_value = "/var/lib/daemoneye/processes.db")]
+    #[arg(default_value = daemoneye_lib::agent_path!("processes.db"))]
     database: String,
 
     /// Output format
@@ -28,6 +30,11 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Parse command line arguments
     let cli = Cli::parse();
 
+    // Root would follow a link the agent's account planted in its own directory.
+    #[cfg(unix)]
+    privilege_check::check_current_process()
+        .map_err(|e| format!("daemoneye-cli must run as the agent's account, not root: {e}"))?;
+
     let database_path = cli.database;
     let format = cli.format;
 
@@ -38,8 +45,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Initialize telemetry
     let mut telemetry = telemetry::TelemetryCollector::new("daemoneye-cli".to_owned());
 
-    // Initialize database using the provided path
-    let db_manager = storage::DatabaseManager::new(&database_path)?;
+    // Existing-only: the agent creates the store.
+    let db_manager = storage::DatabaseManager::open(&database_path)?;
 
     // Get database statistics
     let stats = db_manager.get_stats()?;

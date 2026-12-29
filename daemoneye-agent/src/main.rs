@@ -35,7 +35,7 @@ use ipc_server::IpcServerManager;
 #[command(version)]
 struct Cli {
     /// Database path
-    #[arg(short, long, default_value = "/var/lib/daemoneye/processes.db")]
+    #[arg(short, long, default_value = daemoneye_lib::agent_path!("processes.db"))]
     database: String,
 
     /// Log level

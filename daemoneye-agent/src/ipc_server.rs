@@ -259,7 +259,7 @@ pub fn create_cli_ipc_config() -> IpcConfig {
 fn default_cli_endpoint_path() -> String {
     #[cfg(unix)]
     {
-        "/var/run/daemoneye/agent-cli.sock".to_owned()
+        daemoneye_lib::agent_path!("agent-cli.sock").to_owned()
     }
     #[cfg(windows)]
     {
@@ -287,7 +287,10 @@ mod tests {
         let manager = IpcServerManager::new(config);
 
         #[cfg(unix)]
-        assert_eq!(manager.endpoint_path(), "/var/run/daemoneye/agent-cli.sock");
+        assert_eq!(
+            manager.endpoint_path(),
+            "/var/lib/daemoneye/agent/agent-cli.sock"
+        );
         #[cfg(windows)]
         assert_eq!(manager.endpoint_path(), r"\\.\pipe\daemoneye\agent-cli");
     }
