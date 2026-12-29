@@ -77,7 +77,7 @@ Client authentication is off: any process that can open the socket can connect (
 
 Status: Implemented
 
-The agent mints a token for each collector it spawns and hands it over in an owner-only file. Registration without the matching token is refused, and if the token store cannot be opened every registration is refused. Reserved table names, such as `processes`, can be owned only by the collector identity they are reserved for ([ADR-0010](../adr/0010-reserved-table-names-bind-to-an-authenticated-identity.md)). On Windows the token directory's permissions are inherited and not verified.
+The agent mints a token for each collector it spawns and hands it over in an owner-only file. Registration without the matching token is refused, and if the token store cannot be opened every registration is refused. This is the agent's side; `procmond` does not send its registration request yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). Reserved table names, such as `processes`, can be owned only by the collector identity they are reserved for ([ADR-0010](../adr/0010-reserved-table-names-bind-to-an-authenticated-identity.md)). On Windows the token directory's permissions are inherited and not verified.
 
 ## Rule safety
 

@@ -67,7 +67,7 @@ Before updating the `llms.txt` file, you must complete a thorough analysis:
 ### Step 3: Content Discovery and Change Detection
 
 - Identify new README files and their locations
-- Find new documentation files (`.md` files in `/docs/`, `/spec/`, etc.)
+- Find new documentation files (`.md` files in `/docs/`, etc.)
 - Locate new specification files and their purposes
 - Discover new configuration files and their relevance
 - Find new example files and code samples

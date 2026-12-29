@@ -65,7 +65,7 @@ Use the `justfile`; its recipes run under the pinned toolchain.
 
 ```bash
 just fmt          # Format all code
-just lint         # fmt-check + clippy + lint-just
+just lint         # fmt-check + clippy + lint-justfile
 just build        # Build all binaries
 just test         # Run all tests
 just ci-check     # The full local gate; run before committing
@@ -82,7 +82,7 @@ How tests are organized and why a local run differs from CI: [docs/src/testing.m
 1. `cargo clippy -- -D warnings` (zero warnings)
 2. `cargo fmt --all --check`
 3. `cargo test --workspace` (all tests pass)
-4. `just lint-just`
+4. `just lint-justfile`
 5. No new `unsafe` without approval
 6. Benchmarks within acceptable ranges
 

@@ -81,7 +81,7 @@ flowchart LR
 
 Status: Implemented
 
-In broker-connected mode (`DAEMONEYE_BROKER_SOCKET` set), `procmond` registers with the broker, waits for the agent's begin-monitoring message and then collects on its own interval (`--interval`, default 30 seconds). It starts anyway if registration or the broker fails, or after 60 seconds. It writes process lifecycle events to a write-ahead log, publishes them on `events.process.*` and commits each batch to the audit ledger. Without the variable it runs standalone and keeps no ledger.
+In broker-connected mode (`DAEMONEYE_BROKER_SOCKET` set), `procmond` prepares a registration, waits for the agent's begin-monitoring message and then collects on its own interval (`--interval`, default 30 seconds). It starts anyway if registration or the broker fails, or after 60 seconds. It writes process lifecycle events to a write-ahead log, publishes them on `events.process.*` and commits each batch to the audit ledger. Without the variable it runs standalone and keeps no ledger. Today the registration is not sent and nothing `procmond` publishes reaches the agent ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)), so the 60-second fallback is what starts collection.
 
 The agent does not start `procmond`. See [core monitoring](technical/core-monitoring.md) for enumeration and hashing.
 

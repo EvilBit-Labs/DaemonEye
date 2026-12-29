@@ -66,7 +66,7 @@ sudo env RUST_LOG=info \
   ./target/debug/procmond --database /var/lib/daemoneye/procmond/procmond.db
 ```
 
-`procmond` opens the [audit ledger](./security.md) and tries to register with the agent. The agent refuses, because it did not start this process and so issued it no token. `procmond` logs a warning and starts collecting at once.
+`procmond` opens the [audit ledger](./security.md) and records a registration, but sends nothing to the agent: that request is not wired yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). It then waits up to 60 seconds for the agent's begin-monitoring message, which does not reach it for the same reason, and starts collecting. Pass `--standalone` to skip the wait.
 
 The agent cannot yet collect from it: `procmond` does not serve the collection request the agent sends ([#431](https://github.com/EvilBit-Labs/DaemonEye/issues/431)), so expect warnings from the agent and no process records in its store.
 
