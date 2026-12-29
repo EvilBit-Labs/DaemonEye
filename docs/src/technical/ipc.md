@@ -37,7 +37,7 @@ Both servers remove any existing socket file, bind, and set the socket to `0600`
 
 Status: Implemented
 
-`daemoneye-agent` embeds the broker. `procmond` publishes process events to it, registers as a collector, sends heartbeats and answers control requests over it. Messages are `postcard`-encoded Rust types. `daemoneye-lib/proto/eventbus.proto` is not compiled and is not the bus format. What is enforced:
+`daemoneye-agent` embeds the broker. `procmond` connects to it and is designed to publish process events, register as a collector, send heartbeats and answer control requests over it. Today the broker does not read what a socket client sends (#436), so none of that reaches the agent; see [EventBus Architecture](eventbus-architecture.md). Messages are `postcard`-encoded Rust types. `daemoneye-lib/proto/eventbus.proto` is not compiled and is not the bus format. What is enforced:
 
 - The socket is owner-only. The broker's own client authentication is off in the agent.
 - A connected client may subscribe only to public topic patterns, and none that match the restricted alert topic.
@@ -104,12 +104,12 @@ Status: Implemented
 
 The network, filesystem and performance messages are defined for collectors that do not exist in this repository.
 
-The agent also sends these types to collectors over the event bus, where the task and result travel as JSON values inside an RPC payload. `procmond` in broker mode refuses that `ExecuteTask` operation as unsupported.
+The agent also sends these types to collectors over the event bus, where the task and result travel as JSON values inside an RPC payload. `procmond` never receives that `ExecuteTask` request today, and its handler would refuse it as unsupported (#431).
 
 ## Capability negotiation
 
 Status: Implemented
 
-On the event bus, a collector sends a registration request with its capability strings and a schema descriptor: its tables, columns and supported pushdown operations. The agent plans rules against that descriptor; see [Query Pipeline](query-pipeline.md).
+On the event bus, a collector is designed to send a registration request with its capability strings and a schema descriptor: its tables, columns and supported pushdown operations. The agent plans rules against that descriptor; see [Query Pipeline](query-pipeline.md). `procmond`'s registration is simulated today and nothing is sent (#436).
 
 On the protobuf transport, `CapabilityRequest` and `CapabilityResponse` are defined but no server reads them. `ResilientIpcClient::negotiate_capabilities` instead sends an `EnumerateProcesses` task marked `capability_negotiation` and, if it succeeds, records a fixed set of process capabilities without reading any from the server.

@@ -1,428 +1,185 @@
 # EventBus Architecture
 
-## Overview
+`daemoneye-eventbus` is a topic-based publish/subscribe library. `daemoneye-agent` embeds its broker, and the broker listens on a Unix domain socket (Linux, macOS) or a named pipe (Windows). It is local to one host. The wire format and endpoints are in [Inter-Process Communication](ipc.md).
 
-The daemoneye-eventbus provides a local cross-platform IPC pub/sub messaging system designed specifically for multi-collector coordination within a single DaemonEye system. It enables collectors to communicate with the daemoneye-agent on the same host through a hierarchical topic structure with support for workflow tracking and forensic analysis.
+## What Works Today
 
-**Scope**: The EventBus is designed for local IPC communication only. All collectors and the agent must run on the same system. For multi-system deployments, each system runs its own independent EventBus broker within its daemoneye-agent instance.
+The in-process half of the bus is built. The socket half does not carry messages between processes.
 
-## Key Features
+| Path                                              | State                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------ |
+| Code inside the broker's process: publish         | Works                                                        |
+| Code inside the broker's process: subscribe       | Works                                                        |
+| Socket client: connect                            | Works on Unix; see [Endpoints](ipc.md#endpoints) for Windows |
+| Socket client: publish (events, heartbeats, RPC)  | The broker does not read it                                  |
+| Socket client: subscribe                          | The request never leaves it                                  |
+| Agent's collection request to `procmond` over RPC | Never reaches `procmond`                                     |
 
-- **Cross-platform transport**: Unix domain sockets (Linux/macOS) and named pipes (Windows)
-- **Hierarchical topics**: Up to five-level topic structure with wildcard matching
-- **Correlation metadata**: Track events across multi-collector workflows
-- **Embedded broker**: Runs within daemoneye-agent orchestrator
-- **Access control**: Transport clients may subscribe to public topics only
-- **High performance**: 10,000+ messages/second throughput, sub-millisecond latency
+```mermaid
+flowchart LR
+    subgraph agent["daemoneye-agent"]
+        AC[Agent code] <-->|publish, subscribe| B[Broker]
+    end
+    P[procmond] -.->|frames written, not read| B
+```
 
-## Topic Hierarchy
+### Socket clients
 
-### Event Topics (Data Flow)
+Status: Planned (#436)
 
-Event topics name the data monitoring collectors emit. The agent does not receive process rows for detection over these topics; it requests them from procmond by RPC.
+- After the optional authentication frame, the broker reads from a client only while waiting for a health-check reply. It does not route published frames.
+- `EventBusClient::subscribe` and `subscribe_with_control` record the patterns inside the client. Nothing is sent to the broker, so the broker holds no patterns for that client.
+- A control message with no in-process subscriber is dropped before socket clients are considered. This includes the agent's `BeginMonitoring` broadcast.
+- The broker health-checks each client after about 30 seconds by sending `PING` and expecting `PONG`. `EventBusClient` sends no `PONG`, so the broker drops the connection.
 
-#### Process Events (`events.process.*`)
+These points come from reading `broker.rs`, `client.rs` and `transport.rs`; they have not been observed in a running system.
 
-| Topic                      | Description                                  | Publisher |
-| -------------------------- | -------------------------------------------- | --------- |
-| `events.process.lifecycle` | Process start, stop, exit events             | procmond  |
-| `events.process.metadata`  | Process metadata updates (CPU, memory)       | procmond  |
-| `events.process.tree`      | Parent-child relationship changes            | procmond  |
-| `events.process.integrity` | Hash verification and integrity checks       | procmond  |
-| `events.process.anomaly`   | Behavioral anomalies and suspicious patterns | procmond  |
-| `events.process.batch`     | Bulk process enumeration results             | procmond  |
-
-**Wildcard Pattern**: `events.process.#` - Subscribe to all process events
-
-#### Future Extensions
-
-- `events.network.*` - Network monitoring events (netmond)
-- `events.filesystem.*` - Filesystem monitoring events (fsmond)
-- `events.performance.*` - Performance monitoring events (perfmond)
-
-### Control Topics (Management Flow)
-
-Control topics manage collector lifecycle, configuration, and health monitoring.
-
-#### Collector Management (`control.collector.*`)
-
-| Topic                            | Description                             | Publisher       |
-| -------------------------------- | --------------------------------------- | --------------- |
-| `control.collector.lifecycle`    | Start, stop, restart operations         | daemoneye-agent |
-| `control.collector.config`       | Configuration updates and reloads       | daemoneye-agent |
-| `control.collector.task`         | Task assignment and distribution        | daemoneye-agent |
-| `control.collector.registration` | Collector registration and capabilities | collectors      |
-
-**Wildcard Pattern**: `control.collector.#` - Subscribe to all collector control messages
-
-#### Agent Orchestration (`control.agent.*`)
-
-| Topic                         | Description                    | Publisher       |
-| ----------------------------- | ------------------------------ | --------------- |
-| `control.agent.orchestration` | Agent coordination messages    | daemoneye-agent |
-| `control.agent.policy`        | Policy updates and enforcement | daemoneye-agent |
-
-#### Health Monitoring (`control.health.*`)
-
-| Topic                        | Description                     | Publisher      |
-| ---------------------------- | ------------------------------- | -------------- |
-| `control.health.heartbeat`   | Liveness check heartbeats       | All components |
-| `control.health.status`      | Component status updates        | All components |
-| `control.health.diagnostics` | Diagnostic information exchange | All components |
-
-**Wildcard Pattern**: `control.health.#` - Subscribe to all health messages
-
-### Other Topics
+## Topics
 
 Status: Implemented
 
-| Topic                                                    | Use                                             |
-| -------------------------------------------------------- | ----------------------------------------------- |
-| `events.alert.new`                                       | Masked alert projection, published by the agent |
-| `control.collector.task.{collector_type}.{collector_id}` | Task delivery to one collector                  |
-| `control.collector.{collector_id}`                       | RPC requests to one collector                   |
-| `control.collector.config.{collector_id}`                | Configuration RPC                               |
-| `control.health.heartbeat.{collector_id}`                | Per-collector heartbeat                         |
-| `control.shutdown`, `control.shutdown.{collector_id}`    | Shutdown coordination                           |
-| `control.rpc.response.{client_id}`                       | RPC replies                                     |
+A topic has one to five dot-separated segments of lowercase letters, digits, `-` and `_`. The first segment is `events`, `control`, `system` or `debug`.
 
-The tables above list topics the code defines; not every one has a publisher. procmond publishes process changes on `events.process.start`, `events.process.stop` and `events.process.modify`.
+The code defines the topics below. A definition does not mean that anything publishes on it.
+
+| Topic                                                                                | Use                                             |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `events.process.start`, `.stop`, `.modify`                                           | Process changes, sent by `procmond`             |
+| `events.process.lifecycle`, `.metadata`, `.tree`, `.integrity`, `.anomaly`, `.batch` | Process event categories                        |
+| `events.network.#`, `events.filesystem.#`, `events.performance.#`                    | Defined for collectors that do not exist        |
+| `events.alert.new`                                                                   | Masked alert projection, published by the agent |
+| `control.collector.lifecycle`, `.config`, `.task`, `.registration`                   | Collector management                            |
+| `control.collector.task.{collector_type}.{collector_id}`                             | Task delivery to one collector                  |
+| `control.collector.{collector_id}`                                                   | RPC requests to one collector                   |
+| `control.collector.config.{collector_id}`                                            | Configuration RPC                               |
+| `control.agent.orchestration`, `control.agent.policy`                                | Agent coordination                              |
+| `control.health.heartbeat`, `.status`, `.diagnostics`                                | Health                                          |
+| `control.health.heartbeat.{collector_id}`                                            | Per-collector heartbeat                         |
+| `control.shutdown`, `control.shutdown.{collector_id}`                                | Shutdown coordination                           |
+| `control.rpc.response.{client_id}`                                                   | RPC replies                                     |
+
+The agent does not receive process rows for detection over these topics. It requests them by [RPC](#rpc).
 
 ## Wildcard Matching
 
-A transport client is refused patterns such as `events.process.#`, `control.collector.#` and `control.health.#` (see [Access Control](#access-control)); they work for in-process subscribers only.
+Status: Implemented
 
-Topic patterns have two wildcards, `+` and `#`. `*` is not a topic wildcard. `daemoneye-eventbus/tests/pattern_truth_table.rs` pins the matching behavior.
+Subscription patterns have two wildcards. `daemoneye-eventbus/tests/pattern_truth_table.rs` pins the matching behavior.
 
-### Single-level Wildcard (`+`)
+- `+` matches exactly one segment: `events.+.lifecycle` matches `events.process.lifecycle`, not `events.process.metadata`.
+- `#` matches zero or more segments and must be last: `control.#` matches `control.health.heartbeat`.
 
-Matches exactly one segment:
-
-```rust,ignore
-// Subscribe to lifecycle events from all collector types
-let pattern = "events.+.lifecycle";
-// Matches: events.process.lifecycle, events.network.lifecycle
-// Does not match: events.process.metadata
-```
-
-### Multi-level Wildcard (`#`)
-
-Matches zero or more segments (must be at the end):
-
-```rust,ignore
-// Subscribe to all process events
-let pattern = "events.process.#";
-// Matches: events.process.lifecycle, events.process.metadata, events.process.tree
-
-// Subscribe to all control messages
-let pattern = "control.#";
-// Matches: control.collector.lifecycle, control.health.heartbeat
-```
+`*` is not a wildcard. A pattern such as `events.process.*` is accepted without an error and matches no topic, because `*` is compared literally and is not a legal topic character.
 
 ## Correlation Metadata
 
-The EventBus supports comprehensive correlation tracking for multi-collector workflows and forensic analysis.
+Status: Implemented
 
-### Basic Correlation
+`CorrelationMetadata` holds a correlation ID, parent and root IDs, a sequence number, a workflow stage, tags and a creation time. `create_child` keeps the root ID, stage and tags.
 
 ```rust,ignore
-use daemoneye_eventbus::CorrelationMetadata;
-
-// Create correlation metadata
-let metadata = CorrelationMetadata::new("workflow-123".to_string())
+let root = CorrelationMetadata::new("workflow-123".to_string())
     .with_stage("collection".to_string())
     .with_tag("source".to_string(), "procmond".to_string());
+let child = root.create_child("analysis-001".to_string());
 ```
 
-### Hierarchical Correlation
-
-Track events across multiple stages of analysis:
-
-```rust,ignore
-// Root correlation for entire workflow
-let root_metadata = CorrelationMetadata::new("threat-analysis-001".to_string())
-    .with_stage("detection".to_string())
-    .with_tag("workflow".to_string(), "suspicious_process_analysis".to_string());
-
-// Collection stage
-let collection_metadata = root_metadata.create_child("collection-001".to_string())
-    .with_stage("collection".to_string());
-
-// Analysis stage
-let analysis_metadata = collection_metadata.create_child("analysis-001".to_string())
-    .with_stage("analysis".to_string());
-
-// Alert generation stage
-let alert_metadata = analysis_metadata.create_child("alert-001".to_string())
-    .with_stage("alerting".to_string());
-```
-
-Subscriptions cannot filter by correlation stage or tags: the broker ignores `EventSubscription::correlation_filter`. Filter on the topic pattern.
-
-### Use Cases
-
-#### Multi-Collector Workflows (Local System)
-
-Track events across multiple collectors in a cascading analysis workflow on the same system:
-
-```rust,ignore
-// Root correlation for entire local workflow
-let root_correlation = CorrelationMetadata::new("workflow-id".to_string())
-    .with_stage("detection".to_string())
-    .with_tag("workflow".to_string(), "suspicious_process_analysis".to_string())
-    .with_tag("host".to_string(), "localhost".to_string());
-
-// Process collection stage (procmond)
-let collection_correlation = root_correlation.create_child("collection-id".to_string())
-    .with_stage("collection".to_string());
-
-// Binary analysis stage (local analyzer)
-let analysis_correlation = collection_correlation.create_child("analysis-id".to_string())
-    .with_stage("analysis".to_string());
-
-// Alert generation stage (daemoneye-agent)
-let alert_correlation = analysis_correlation.create_child("alert-id".to_string())
-    .with_stage("alerting".to_string());
-```
-
-#### Forensic Investigation Tracking (Local System)
-
-Track all events related to a security investigation on a single host:
-
-```rust,ignore
-let investigation_id = "incident-2024-001";
-let forensic_metadata = CorrelationMetadata::new(investigation_id.to_string())
-    .with_stage("forensic_analysis".to_string())
-    .with_tag("investigation_id".to_string(), investigation_id.to_string())
-    .with_tag("analyst".to_string(), "security_team".to_string())
-    .with_tag("severity".to_string(), "critical".to_string())
-    .with_tag("incident_type".to_string(), "malware_detection".to_string())
-    .with_tag("host".to_string(), "compromised-server-01".to_string());
-```
-
-#### Local Workflow Tracing
-
-Track events across local collector components on a single system:
-
-```rust,ignore
-let trace_metadata = CorrelationMetadata::new("trace-id".to_string())
-    .with_stage("local_collection".to_string())
-    .with_tag("component".to_string(), "procmond".to_string())
-    .with_tag("host".to_string(), "server-01".to_string())
-    .with_tag("collector_type".to_string(), "process_monitor".to_string());
-```
+Publishing carries only the correlation ID to subscribers, so stage and tags do not reach them. The broker ignores `EventSubscription::correlation_filter`. Filter on the topic pattern.
 
 ## Access Control
 
 Status: Implemented
 
-`DaemoneyeBroker::subscribe_client` accepts a transport client's pattern only if public topics cover everything it can match and it overlaps no restricted topic. Anything else returns `AccessDenied`, so a transport client cannot subscribe to `events.alert.new`. The public topics are `control.health.+`, `events.+.anomaly` and `events.+.security`.
+`DaemoneyeBroker::subscribe_client` accepts a pattern for a socket client only if public topics cover everything it can match and it overlaps no restricted topic, so `events.alert.new` is refused. The public topics are `control.health.+`, `events.+.anomaly` and `events.+.security`. No production code calls this method today, because socket clients send no subscription.
 
-In-process subscriptions are not checked. Publishing is not checked against the topic registry, so the Publisher column above records intent, not an enforced rule.
+In-process subscriptions are not checked. Publishing is not checked against the topic registry.
 
-The transport restricts its socket directory to mode `0700` and the socket to `0600` on Unix. The broker can require a per-client token, but the agent starts it with authentication off.
+On Unix the socket is `0600`, and a socket directory the transport creates is `0700`. The broker has a shared-token authentication option; the agent starts it with authentication off (#432).
 
 ## Delivery, Loss and Recovery
 
 Status: Implemented
 
-The broker keeps nothing on disk. Delivery is at most once: a message published with no matching subscriber is dropped, and subscriptions do not survive a broker restart. Payloads are limited to 1 MiB.
+The broker keeps no messages on disk. Delivery is at most once: a message with no matching subscriber is dropped, and subscriptions do not survive a broker restart. Payloads are limited to 1 MiB.
 
-procmond records each event in its write-ahead log before publishing. While disconnected it buffers up to 10 MB; an event that does not fit stays in the log only. It reconnects with backoff and replays the log. "Published" means the socket write succeeded; the broker sends no acknowledgement.
-
-A gap in a collector's sequence numbers, as seen by the agent's ingest writer, marks the evaluation `Degraded` ([Completeness reasons](core-monitoring.md#completeness-reasons)).
+`procmond` records each event in its write-ahead log before publishing. While disconnected it buffers up to 10 MB; an event that does not fit stays in the log only. It reconnects with backoff and replays the log. "Published" means the socket write succeeded. The broker sends no acknowledgement and, as described [above](#socket-clients), does not read the frame.
 
 ## RPC
 
 Status: Implemented
 
-RPC requests and responses are postcard-encoded and travel over the broker. `CollectorOperation` includes registration, start, stop, restart, health check, configuration update, capabilities, shutdown and task execution. The base service rejects task execution.
+RPC requests and responses are `postcard`-encoded. `CollectorOperation` covers register, deregister, start, stop, restart, health check, configuration update, capabilities, graceful and forced shutdown, pause, resume and task execution. Each request carries an absolute deadline; the service rejects an expired request and the client stops waiting at the deadline. The RPC client does not retry. The base service rejects task execution.
 
-`daemoneye_eventbus::task_distribution::TaskDistributor` is library code that no DaemonEye binary uses.
+### Collection over RPC
+
+Status: Planned (#431)
+
+The agent asks `procmond` for processes by sending `ExecuteTask` to `control.collector.procmond`. `procmond` does not receive it:
+
+- its only bus subscription is `control.collector.lifecycle`;
+- it constructs an `RpcServiceHandler` that nothing feeds;
+- the broker does not route to socket clients in any case.
+
+The agent's call therefore ends in a timeout. If the request were delivered, the handler would refuse `ExecuteTask` as unsupported.
+
+`procmond`'s registration is also simulated: it reports success without sending a request.
 
 ## Embedded Broker
 
-The daemoneye-agent runs an embedded EventBus broker that:
+Status: Implemented
 
-### Broker Responsibilities
-
-- **Topic Management**: Manages topic subscriptions and message routing
-- **Access Control**: Limits transport subscriptions to public topics
-- **Correlation Tracking**: Tracks correlation metadata for workflow coordination
-- **Statistics**: Provides message statistics and health monitoring
-- **Connection Management**: Manages client connections and reconnection
-
-### Broker Configuration
-
-The agent reads a `broker` section from its configuration; `socket_path` sets the socket the broker listens on.
+The agent reads `broker.socket_path` and listens there.
 
 ```yaml
 broker:
   socket_path: /run/daemoneye/eventbus.sock
 ```
 
-The default is `daemoneye-eventbus.sock` in the agent's data directory, or `\\.\pipe\daemoneye-eventbus` on Windows. Unix paths are limited to 107 bytes.
+The default is `daemoneye-eventbus.sock` in the agent's data directory, or `\\.\pipe\daemoneye-eventbus` on Windows. For socket path limits see [Unix path length](ipc.md#unix-path-length). The broker accepts up to 100 connections; `broker.max_connections` and `broker.message_buffer_size` are not passed to it.
 
-### Broker Statistics
+`DaemoneyeBroker::statistics` returns messages published, messages delivered, active subscribers, active topics and uptime.
 
-The broker tracks the following statistics:
+## Process Manager
 
-- Messages published per topic
-- Messages delivered per subscriber
-- Active subscribers per topic
-- Message delivery latency
-- Connection count and status
+Status: Implemented
 
-## Performance Characteristics
+`CollectorProcessManager` starts, stops and restarts collector processes. The binary comes from the per-collector configuration or, if that path is empty, from the `collector_binaries` map; there is no search of default paths. Auto-restart needs both the global and the per-collector flag and stops at `max_restarts`. A graceful stop tries RPC first when a client is attached. Unix signals are compiled only with the crate's `freebsd` feature: without it a graceful stop waits for the timeout and then kills the process, and pause and resume return an error.
 
-### Throughput
+## Library Code No Binary Uses
 
-- **Message Rate**: 10,000+ messages per second
-- **Concurrent Subscribers**: 100+ subscribers per topic
-- **Message Size**: Up to 1MB per message
+Status: Implemented
 
-### Latency
+`task_distribution::TaskDistributor` picks a registered collector by operation, priority, capacity and heartbeat age, publishes to its task topic, and queues the task when none qualifies. `result_aggregation::ResultAggregator` subscribes with `*` patterns, so it would receive nothing from the broker.
 
-- **Local IPC**: \<1ms p99 for local IPC. A dedicated criterion benchmark in `benches/ipc_performance.rs` measures latency, but it is not run automatically in CI due to inconsistency on shared GitHub runners. Manual runs on stable hardware typically measure p99 ≈ 20–40µs.
-- **Message Routing**: < 100μs per message
+`DaemoneyeEventBus::subscribe` also builds `*` patterns when a subscription gives no `topic_patterns`. Set `topic_patterns` explicitly.
 
-### Resource Usage
-
-- **Memory**: < 10MB per 1000 subscribers
-- **CPU**: < 1% for message routing
-- **Disk**: No persistent storage (in-memory only)
-
-## Security Considerations
-
-### Transport Security
-
-- **Unix Sockets**: File permissions 0600 (owner read/write only)
-- **Named Pipes**: Appropriate Windows security descriptors
-- **Process Isolation**: Each collector runs in separate process
-
-### Message Security
-
-- **Serialization**: Uses postcard for efficient binary protocol
-- **Validation**: All incoming messages validated
-- **Size Limits**: Enforce maximum message sizes (1MB default)
-
-### Access Control
-
-See [Access Control](#access-control).
-
-## Integration Examples
-
-### Publishing Events
+## In-Process Example
 
 ```rust,ignore
-use daemoneye_eventbus::{
-    CollectionEvent, DaemoneyeEventBus, ProcessEvent, CorrelationMetadata,
-};
-
-// Create correlation metadata
-let metadata = CorrelationMetadata::new("workflow-123".to_string())
-    .with_stage("collection".to_string())
-    .with_tag("source".to_string(), "procmond".to_string());
-
-// Create process event
-let event = CollectionEvent::Process(ProcessEvent {
-    pid: 1234,
-    name: "suspicious_process".to_string(),
-    // ... other fields
-});
-
-// Publish with correlation metadata
-event_bus.publish(event, metadata.correlation_id.clone()).await?;
-```
-
-### Subscribing to Events
-
-```rust,ignore
-use daemoneye_eventbus::{EventSubscription, SourceCaps};
-
-// Create a subscription
 let subscription = EventSubscription {
-    subscriber_id: "forensic-analyzer".to_string(),
+    subscriber_id: "analyzer".to_string(),
     capabilities: SourceCaps {
         event_types: vec!["process".to_string()],
-        collectors: vec!["procmond".to_string()],
+        collectors: vec![],
         max_priority: 5,
     },
     event_filter: None,
     correlation_filter: None,
     topic_patterns: Some(vec!["events.process.#".to_string()]),
     enable_wildcards: true,
-    include_control: false,  // default: only receive Event messages
+    include_control: false,
 };
 
-let mut receiver = event_bus.subscribe(subscription).await?;
-
-// Receive events
+let mut receiver = event_bus.subscribe(subscription).await?; // DaemoneyeEventBus
 while let Some(bus_event) = receiver.recv().await {
-    println!("Received event: {:?}", bus_event);
+    println!("{bus_event:?}");
 }
 ```
 
-To also receive control messages (lifecycle commands, task assignments):
+## Performance
 
-```rust,ignore
-let subscription = EventSubscription {
-    subscriber_id: "agent-aware-collector".to_string(),
-    // ... other fields
-    topic_patterns: Some(vec!["control.collector.lifecycle".to_string()]),
-    include_control: true,
-    ..Default::default()
-};
-
-let (mut event_rx, mut control_rx) = event_bus.subscribe_with_control(subscription).await?;
-
-// Receive events and control messages on parallel channels
-loop {
-    tokio::select! {
-        Some(bus_event) = event_rx.recv() => {
-            println!("Received event: {:?}", bus_event);
-        }
-        Some(control_msg) = control_rx.recv() => {
-            println!("Received control message: {:?}", control_msg);
-        }
-        else => break,
-    }
-}
-```
-
-## Troubleshooting
-
-### Common Issues
-
-#### Connection Refused
-
-**Symptom**: Cannot connect to EventBus broker
-
-**Solution**:
-
-1. Verify daemoneye-agent is running
-2. Check socket path configuration
-3. Verify file permissions on Unix socket
-
-#### No Messages Received
-
-**Symptom**: Subscriber not receiving messages
-
-**Solution**:
-
-1. Verify topic pattern matches published topics
-2. Verify access control permissions
-
-#### High Latency
-
-**Symptom**: Message delivery is slow
-
-**Solution**:
-
-1. Check message buffer size configuration
-2. Verify subscriber is processing messages quickly
-3. Monitor broker statistics for bottlenecks
+`daemoneye-eventbus/benches/` holds latency and throughput benchmarks. They are not run on pull requests.
 
 ## Further Reading
 
-- [EventBus API Reference](../../../daemoneye-eventbus/README.md)
+- [daemoneye-eventbus README](../../../daemoneye-eventbus/README.md)

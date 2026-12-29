@@ -2,164 +2,37 @@
 
 ## Overview
 
-The Core Monitoring specification defines the fundamental process monitoring capabilities that form the foundation of DaemonEye. This includes process enumeration, executable integrity verification, SQL-based detection engine, and multi-channel alerting across the three-component architecture.
+This page covers how `procmond` collects processes, what an alert holds, how the agent stores events and what performance it aims for.
 
 ## Process Collection Architecture
 
-### Cross-Platform Process Enumeration
+### Process Enumeration
 
-DaemonEye uses a layered approach to process enumeration, providing a unified interface across different operating systems while allowing platform-specific optimizations.
+Status: Implemented
 
-#### Base Implementation (sysinfo crate)
+`procmond` lists processes in user space with the `sysinfo` crate. Connected to the agent's broker it uses that generic collector on every platform. In standalone mode, when `DAEMONEYE_BROKER_SOCKET` is not set, it picks a platform-specific collector. Kernel-level collection is not in this repository; commercial tiers extend this foundation and are sold separately.
 
-**Primary Interface**: The `sysinfo` crate provides cross-platform process enumeration with consistent data structures.
+The agent's collection request does not currently reach `procmond` (#431); see [RPC](eventbus-architecture.md#rpc).
 
-```rust,ignore
-use sysinfo::{Pid, ProcessExt, System, SystemExt};
+### Windows collection
 
-pub struct ProcessCollector {
-    system: System,
-    config: CollectorConfig,
-    hash_computer: Sha256HashComputer,
-}
+Status: Implemented
 
-impl ProcessCollector {
-    pub async fn enumerate_processes(&self) -> Result<Vec<ProcessRecord>> {
-        self.system.refresh_processes();
+`procmond` uses a Windows-specific collector (`procmond/src/windows_collector.rs`) only in standalone mode. Connected to the agent's broker it uses the generic `sysinfo` collector. The Windows attributes are collected only with `--enhanced-metadata`.
 
-        let mut processes = Vec::new();
-        let collection_time =
-            i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())
-                .map_err(|_| "Timestamp overflow: system time exceeds i64::MAX milliseconds")?;
+Integrity level, elevation, debug privilege, protected status, session ID, service and container values are guesses from the process name and path, not read from process tokens or the service manager. Service type, state and start type are fixed strings. Defender status comes from one registry value. Private bytes repeats the working set size, and architecture is the one `procmond` was built for.
 
-        for (pid, process) in self.system.processes() {
-            let process_record = ProcessRecord {
-                id: Uuid::new_v4(),
-                scan_id: self.get_current_scan_id(),
-                collection_time,
-                pid: pid.as_u32(),
-                ppid: process.parent().map(|p| p.as_u32()),
-                name: process.name().to_string(),
-                executable_path: process.exe().map(|p| p.to_path_buf()),
-                command_line: process.cmd().to_vec(),
-                start_time: process.start_time(),
-                cpu_usage: process.cpu_usage(),
-                memory_usage: Some(process.memory()),
-                executable_hash: self.compute_executable_hash(process.exe()).await?,
-                hash_algorithm: Some("sha256".to_string()),
-                user_id: self.get_process_user(pid).await?,
-                accessible: true,
-                file_exists: process.exe().map(|p| p.exists()).unwrap_or(false),
-                platform_data: self.get_platform_specific_data(pid).await?,
-            };
+### macOS collection
 
-            processes.push(process_record);
-        }
+Status: Implemented
 
-        Ok(processes)
-    }
-}
-```
-
-#### Platform-Specific Enhancements
-
-Kernel-level collection (eBPF on Linux, ETW on Windows, EndpointSecurity on macOS) is handled by commercial tiers, not by this repo. The Community tier uses user-space collection via `sysinfo` across all platforms.
+In standalone mode `procmond` uses a macOS-specific collector whose extra attributes are mostly inferred from the executable path. See [macOS Process Collector](macos-process-collector.md).
 
 ### Executable Integrity Verification
 
-**Hash Computation**: SHA-256 hashing of executable files for integrity verification.
+Status: Implemented
 
-```rust,ignore
-use sha2::{Digest, Sha256};
-use std::io::Read;
-use std::path::Path;
-
-pub trait HashComputer: Send + Sync {
-    fn compute_hash(&self, path: &Path) -> Result<Option<String>>;
-    fn get_algorithm(&self) -> &'static str;
-    fn buffer_size(&self) -> usize;
-    fn set_buffer_size(&mut self, size: usize);
-}
-
-#[derive(Clone)]
-pub struct Sha256HashComputer {
-    buffer_size: usize,
-}
-
-impl Sha256HashComputer {
-    pub fn new(buffer_size: usize) -> Self {
-        Self { buffer_size }
-    }
-}
-
-impl HashComputer for Sha256HashComputer {
-    fn compute_hash(&self, path: &Path) -> Result<Option<String>> {
-        if !path.exists() {
-            return Ok(None);
-        }
-
-        let mut file = std::fs::File::open(path)?;
-        let mut hasher = Sha256::new();
-        let mut buffer = vec![0u8; self.buffer_size];
-
-        loop {
-            let bytes_read = file.read(&mut buffer)?;
-            if bytes_read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..bytes_read]);
-        }
-
-        let hash = hasher.finalize();
-        Ok(Some(format!("{:x}", hash)))
-    }
-
-    fn get_algorithm(&self) -> &'static str {
-        "sha256"
-    }
-
-    fn buffer_size(&self) -> usize {
-        self.buffer_size
-    }
-
-    fn set_buffer_size(&mut self, size: usize) {
-        self.buffer_size = size;
-    }
-}
-```
-
-**Performance Optimization**: Asynchronous hash computation with configurable buffer sizes.
-
-```rust,ignore
-impl ProcessCollector {
-    async fn compute_executable_hash(&self, path: Option<&Path>) -> Result<Option<String>> {
-        let path = match path {
-            Some(p) => p,
-            None => return Ok(None),
-        };
-
-        // Skip hashing for system processes or inaccessible files
-        if self.should_skip_hashing(path) {
-            return Ok(None);
-        }
-
-        // Compute hash asynchronously
-        let hash_computer = self.hash_computer.clone();
-        let path = path.to_path_buf();
-
-        tokio::task::spawn_blocking(move || hash_computer.compute_hash(&path)).await?
-    }
-
-    fn should_skip_hashing(&self, path: &Path) -> bool {
-        // Skip hashing for system processes or temporary files
-        let path_str = path.to_string_lossy();
-        path_str.contains("/proc/")
-            || path_str.contains("/sys/")
-            || path_str.contains("/tmp/")
-            || path_str.contains("\\System32\\")
-    }
-}
-```
+With `--compute-hashes`, `procmond` computes a SHA-256 hash of each process's executable (`daemoneye-lib/src/integrity/`).
 
 ## SQL-Based Detection Engine
 
@@ -167,132 +40,13 @@ Status: Implemented
 
 A detection rule is one restricted SQL `SELECT`, parsed with `sqlparser` (`GenericDialect`), checked when it is loaded and run by Apache DataFusion over redb table providers (ADR-0006, [ADR-0018](../../adr/0018-detection-rules-are-written-in-restricted-sql.md)). The pipeline is described in [Query Pipeline](query-pipeline.md) and the accepted syntax in the [SQL Dialect Reference](sql-dialect-reference.md).
 
-## Alert Generation and Management
+## Alert Generation and Delivery
 
-### Alert Data Model
+Status: Implemented
 
-**Structured Alerts**: Comprehensive alert structure with full context.
+An alert carries an id, severity, title, description, rule id, the process record it matched, a timestamp, a deduplication key, context and a completeness marker (`Alert` in `daemoneye-lib/src/models/alert.rs`). The default deduplication key is `severity:rule_id:title`.
 
-```rust,ignore
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Alert {
-    pub id: Uuid,
-    pub alert_time: i64,
-    pub rule_id: String,
-    pub title: String,
-    pub description: String,
-    pub severity: AlertSeverity,
-    pub scan_id: Option<i64>,
-    pub affected_processes: Vec<u32>,
-    pub process_count: i32,
-    pub alert_data: serde_json::Value,
-    pub rule_execution_time_ms: Option<i64>,
-    pub dedupe_key: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum AlertSeverity {
-    Low,
-    Medium,
-    High,
-    Critical,
-}
-
-impl Alert {
-    pub fn new(rule: &DetectionRule, process_data: &ProcessRow, scan_id: Option<i64>) -> Self {
-        let alert_time = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as i64;
-
-        let dedupe_key = self.generate_dedupe_key(rule, process_data);
-
-        Self {
-            id: Uuid::new_v4(),
-            alert_time,
-            rule_id: rule.id.clone(),
-            title: rule.name.clone(),
-            description: rule.description.clone().unwrap_or_default(),
-            severity: rule.severity.clone(),
-            scan_id,
-            affected_processes: vec![process_data.pid],
-            process_count: 1,
-            alert_data: serde_json::to_value(process_data).unwrap(),
-            rule_execution_time_ms: None,
-            dedupe_key,
-        }
-    }
-
-    fn generate_dedupe_key(&self, rule: &DetectionRule, process_data: &ProcessRow) -> String {
-        // Generate deduplication key based on rule and process characteristics
-        format!(
-            "{}:{}:{}:{}",
-            rule.id,
-            process_data.pid,
-            process_data.name,
-            process_data.executable_path.as_deref().unwrap_or("")
-        )
-    }
-}
-```
-
-### Alert Deduplication
-
-**Intelligent Deduplication**: Prevent alert spam while maintaining security visibility.
-
-```rust,ignore
-pub struct AlertManager {
-    db: redb::Database,
-    dedupe_cache: Arc<Mutex<HashMap<String, Instant>>>,
-    dedupe_window: Duration,
-}
-
-impl AlertManager {
-    pub async fn generate_alert(
-        &self,
-        rule: &DetectionRule,
-        process_data: &ProcessRow,
-        scan_id: Option<i64>,
-    ) -> Result<Option<Alert>> {
-        let alert = Alert::new(rule, process_data, scan_id);
-
-        // Check for deduplication
-        if self.is_duplicate(&alert).await? {
-            return Ok(None);
-        }
-
-        // Store alert in database
-        self.store_alert(&alert).await?;
-
-        // Update deduplication cache
-        self.update_dedupe_cache(&alert).await?;
-
-        Ok(Some(alert))
-    }
-
-    async fn is_duplicate(&self, alert: &Alert) -> Result<bool> {
-        let mut cache = self.dedupe_cache.lock().await;
-
-        if let Some(last_seen) = cache.get(&alert.dedupe_key) {
-            if last_seen.elapsed() < self.dedupe_window {
-                return Ok(true);
-            }
-        }
-
-        Ok(false)
-    }
-
-    async fn update_dedupe_cache(&self, alert: &Alert) -> Result<()> {
-        let mut cache = self.dedupe_cache.lock().await;
-        cache.insert(alert.dedupe_key.clone(), Instant::now());
-        Ok(())
-    }
-}
-```
-
-## Multi-Channel Alert Delivery
-
-Alerts are stored first and delivered from the stored record by one worker per sink, with retry, a per-sink circuit breaker, a dead-letter queue and a severity-aware queue cap. Local `stdout` and `file` sinks and the `webhook`, `syslog` and `email` network sinks share one `AlertSink` trait; the network sinks live in the `daemoneye-sinks` crate so only the agent links the TLS stack. The operator reference, the configuration knobs, the at-least-once keys and the health fields are in [Alert Delivery](alert-delivery.md); the decision is [ADR-0015](../../adr/0015-delivery-state-is-independent-of-the-detection-cursor.md).
+Alerts are stored first and delivered from the stored record by one worker per sink, with retry, a circuit breaker and a dead-letter queue. Sinks, deduplication, configuration and health fields are described in [Alert Delivery](alert-delivery.md); the decision is [ADR-0015](../../adr/0015-delivery-state-is-independent-of-the-detection-cursor.md).
 
 ## Event Store
 
@@ -391,173 +145,22 @@ procmond writes the audit ledger in its own redb file ([ADR-0016](../../adr/0016
 
 A checkpoint is due every 64 entries. The signing key is stored beside the ledger as `<ledger file name>.key`.
 
-## Performance Requirements and Optimization
+## Performance Targets and Measurements
 
-### Process Collection Performance
+These budgets are targets for a reference host, not hard bounds. Resident memory scales with the deployment, so size the tunables that govern it to the host. Verifying them is #61.
 
-**Target Metrics**:
+| Metric              | Target                          |
+| ------------------- | ------------------------------- |
+| Process enumeration | Under 5 s for 10,000+ processes |
+| CPU                 | Under 5% sustained              |
+| Resident memory     | Under 100 MB                    |
+| Database writes     | Over 1,000 records per second   |
+| Alert latency       | Under 100 ms per rule           |
 
-- **Process Enumeration**: \<5 seconds for 10,000+ processes
-- **CPU Usage**: \<5% sustained during continuous monitoring
-- **Memory Usage**: \<100MB resident under normal operation
-- **Hash Computation**: Complete within enumeration time
+Detection memory has been measured on macOS/aarch64 only. With one hourly bucket in the query window, the shape the agent normally runs, peak resident size was 31 to 33 MiB and three rules took about 3 ms per cycle. Scanning a full 168-bucket retention window took about 155 ms per cycle and peaked at about 112 to 146 MiB. Method and caveats: [full-retention memory characterization](../../decisions/2026-10-08-t6-full-retention-memory.md).
 
-**Optimization Strategies**:
+## Failure Handling
 
-```rust,ignore
-impl ProcessCollector {
-    async fn enumerate_processes_optimized(&self) -> Result<Vec<ProcessRecord>> {
-        let start_time = Instant::now();
+Status: Implemented
 
-        // Use parallel processing for hash computation
-        let (processes, hash_tasks): (Vec<_>, Vec<_>) = self
-            .collect_basic_process_data()
-            .into_iter()
-            .partition(|p| p.executable_path.is_none());
-
-        // Compute hashes in parallel
-        let hash_results =
-            futures::future::join_all(hash_tasks.into_iter().map(|p| self.compute_hash_async(p)))
-                .await;
-
-        let mut all_processes = processes;
-        all_processes.extend(hash_results.into_iter().flatten());
-
-        let duration = start_time.elapsed();
-        tracing::info!(
-            process_count = all_processes.len(),
-            duration_ms = duration.as_millis(),
-            "Process enumeration completed"
-        );
-
-        Ok(all_processes)
-    }
-}
-```
-
-### Detection Engine Performance
-
-**Target Metrics**:
-
-- **Rule Execution**: \<100ms per detection rule
-- **SQL Validation**: \<10ms per query
-- **Resource Limits**: 30-second timeout, memory limits
-- **Concurrent Execution**: Parallel rule processing
-
-**Optimization Strategies**:
-
-```rust,ignore
-impl DetectionEngine {
-    async fn execute_rules_optimized(&self, scan_id: i64) -> Result<Vec<Alert>> {
-        let rules = self.rule_manager.load_enabled_rules().await?;
-
-        // Group rules by complexity for optimal scheduling
-        let (simple_rules, complex_rules) = self.categorize_rules(rules);
-
-        // Execute simple rules in parallel
-        let simple_alerts = futures::future::join_all(
-            simple_rules
-                .into_iter()
-                .map(|rule| self.execute_rule(rule, scan_id)),
-        )
-        .await;
-
-        // Execute complex rules sequentially to avoid resource contention
-        let mut complex_alerts = Vec::new();
-        for rule in complex_rules {
-            let alerts = self.execute_rule(rule, scan_id).await?;
-            complex_alerts.extend(alerts);
-        }
-
-        // Combine results
-        let mut all_alerts = Vec::new();
-        for result in simple_alerts {
-            all_alerts.extend(result?);
-        }
-        all_alerts.extend(complex_alerts);
-
-        Ok(all_alerts)
-    }
-}
-```
-
-## Error Handling and Recovery
-
-### Graceful Degradation
-
-**Process Collection Failures**:
-
-```rust,ignore
-impl ProcessCollector {
-    async fn enumerate_processes_with_fallback(&self) -> Result<Vec<ProcessRecord>> {
-        match self.enumerate_processes_enhanced().await {
-            Ok(processes) => Ok(processes),
-            Err(e) => {
-                tracing::warn!("Enhanced enumeration failed, falling back to basic: {}", e);
-                self.enumerate_processes_basic().await
-            }
-        }
-    }
-}
-```
-
-**Detection Engine Failures**:
-
-```rust,ignore
-impl DetectionEngine {
-    async fn execute_rule_with_recovery(
-        &self,
-        rule: &DetectionRule,
-        scan_id: i64,
-    ) -> Result<Vec<Alert>> {
-        match self.execute_rule(rule, scan_id).await {
-            Ok(alerts) => Ok(alerts),
-            Err(e) => {
-                tracing::error!(
-                    rule_id = %rule.id,
-                    error = %e,
-                    "Rule execution failed, marking as disabled"
-                );
-
-                // Disable problematic rules to prevent repeated failures
-                self.rule_manager.disable_rule(&rule.id).await?;
-                Ok(Vec::new())
-            }
-        }
-    }
-}
-```
-
-### Resource Management
-
-**Memory Pressure Handling**:
-
-```rust,ignore
-const MIN_HASH_BUFFER_SIZE: usize = 4 * 1024;
-
-impl ProcessCollector {
-    async fn handle_memory_pressure(&mut self) -> Result<()> {
-        let memory_usage = self.get_memory_usage()?;
-
-        if memory_usage > self.config.memory_threshold {
-            tracing::warn!("Memory pressure detected, reducing batch size");
-
-            // Reduce batch size for hash computation without dropping below the minimum buffer
-            let current = self.hash_computer.buffer_size();
-            let new_size = (current / 2).max(MIN_HASH_BUFFER_SIZE);
-            if new_size < current {
-                self.hash_computer.set_buffer_size(new_size);
-            }
-
-            // Trigger garbage collection
-            tokio::task::yield_now().await;
-        }
-
-        Ok(())
-    }
-}
-```
-
----
-
-*This core monitoring specification provides the foundation for DaemonEye's process monitoring capabilities, ensuring high performance, security, and reliability across all supported platforms.*
+A collection, ingest or rule failure does not discard the cycle's result silently: the evaluation is marked `Degraded` with a [completeness reason](#completeness-reasons). Delivery failures are retried as described in [Alert Delivery](alert-delivery.md), and `procmond` buffers events across broker disconnects as described in [EventBus Architecture](eventbus-architecture.md#delivery-loss-and-recovery).
