@@ -163,223 +163,9 @@ impl ProcessCollector {
 
 ## SQL-Based Detection Engine
 
-### SQL Validation and Security
+Status: Implemented
 
-**AST Validation**: Comprehensive SQL parsing and validation to prevent injection attacks.
-
-```rust,ignore
-use sqlparser::{ast::*, dialect::SQLiteDialect, parser::Parser};
-
-pub struct SqlValidator {
-    parser: Parser<SQLiteDialect>,
-    allowed_functions: HashSet<String>,
-    allowed_operators: HashSet<String>,
-}
-
-impl SqlValidator {
-    pub fn new() -> Self {
-        let dialect = SQLiteDialect {};
-        let parser = Parser::new(&dialect);
-
-        Self {
-            parser,
-            allowed_functions: Self::get_allowed_functions(),
-            allowed_operators: Self::get_allowed_operators(),
-        }
-    }
-
-    pub fn validate_query(&self, sql: &str) -> Result<ValidationResult> {
-        let ast = self.parser.parse_sql(sql)?;
-
-        for statement in &ast {
-            match statement {
-                Statement::Query(query) => self.validate_select_query(query)?,
-                _ => return Err(ValidationError::ForbiddenStatement),
-            }
-        }
-
-        Ok(ValidationResult::Valid)
-    }
-
-    fn validate_select_query(&self, query: &Query) -> Result<()> {
-        self.validate_select_body(&query.body)?;
-
-        if let Some(selection) = &query.selection {
-            self.validate_where_clause(selection)?;
-        }
-
-        if let Some(group_by) = &query.group_by {
-            self.validate_group_by(group_by)?;
-        }
-
-        if let Some(having) = &query.having {
-            self.validate_having(having)?;
-        }
-
-        Ok(())
-    }
-
-    fn validate_select_body(&self, body: &SetExpr) -> Result<()> {
-        match body {
-            SetExpr::Select(select) => {
-                for item in &select.projection {
-                    self.validate_projection_item(item)?;
-                }
-
-                if let Some(from) = &select.from {
-                    self.validate_from_clause(from)?;
-                }
-            }
-            _ => return Err(ValidationError::UnsupportedSetExpr),
-        }
-
-        Ok(())
-    }
-
-    fn validate_projection_item(&self, item: &SelectItem) -> Result<()> {
-        match item {
-            SelectItem::UnnamedExpr(expr)
-            | SelectItem::ExprWithAlias { expr, .. }
-            | SelectItem::ExprWithAliases { expr, .. } => self.validate_expression(expr),
-            // `Wildcard` is a tuple variant in sqlparser (carries
-            // `WildcardAdditionalOptions`), so it must be matched as
-            // `Wildcard(_)`, not a unit variant. Allow `SELECT *`.
-            SelectItem::Wildcard(_) | SelectItem::QualifiedWildcard(..) => Ok(()),
-        }
-    }
-
-    fn validate_expression(&self, expr: &Expr) -> Result<()> {
-        match expr {
-            Expr::Identifier(_) => Ok(()),
-            Expr::Value(_) => Ok(()),
-            Expr::BinaryOp { left, op, right } => {
-                self.validate_operator(op)?;
-                self.validate_expression(left)?;
-                self.validate_expression(right)?;
-                Ok(())
-            }
-            Expr::Function { name, args, .. } => {
-                self.validate_function(name, args)?;
-                Ok(())
-            }
-            Expr::Cast { expr, .. } => self.validate_expression(expr),
-            Expr::Case { .. } => Ok(()), // Allow CASE expressions
-            _ => Err(ValidationError::UnsupportedExpression),
-        }
-    }
-
-    fn validate_function(&self, name: &ObjectName, args: &[FunctionArg]) -> Result<()> {
-        let func_name = name.to_string().to_lowercase();
-
-        if !self.allowed_functions.contains(&func_name) {
-            return Err(ValidationError::ForbiddenFunction(func_name));
-        }
-
-        // Validate function arguments
-        for arg in args {
-            match arg {
-                FunctionArg::Unnamed(FunctionArgExpr::Expr(expr)) => {
-                    self.validate_expression(expr)?;
-                }
-                _ => return Err(ValidationError::UnsupportedFunctionArg),
-            }
-        }
-
-        Ok(())
-    }
-
-    fn get_allowed_functions() -> HashSet<String> {
-        [
-            "count",
-            "sum",
-            "avg",
-            "min",
-            "max",
-            "length",
-            "substr",
-            "upper",
-            "lower",
-            "datetime",
-            "strftime",
-            "unixepoch",
-            "coalesce",
-            "nullif",
-            "ifnull",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
-    }
-}
-```
-
-### Detection Rule Execution
-
-**Sandboxed Execution**: Safe execution of detection rules with resource limits.
-
-```rust,ignore
-pub struct DetectionEngine {
-    db: redb::Database,
-    sql_validator: SqlValidator,
-    rule_manager: RuleManager,
-    alert_manager: AlertManager,
-}
-
-impl DetectionEngine {
-    pub async fn execute_rules(&self, scan_id: i64) -> Result<Vec<Alert>> {
-        let rules = self.rule_manager.load_enabled_rules().await?;
-        let mut alerts = Vec::new();
-
-        for rule in rules {
-            match self.execute_rule(&rule, scan_id).await {
-                Ok(rule_alerts) => alerts.extend(rule_alerts),
-                Err(e) => {
-                    tracing::error!(
-                        rule_id = %rule.id,
-                        error = %e,
-                        "Failed to execute detection rule"
-                    );
-                    // Continue with other rules
-                }
-            }
-        }
-
-        Ok(alerts)
-    }
-
-    async fn execute_rule(&self, rule: &DetectionRule, scan_id: i64) -> Result<Vec<Alert>> {
-        // Validate SQL before execution
-        self.sql_validator.validate_query(&rule.sql_query)?;
-
-        // Execute with timeout and resource limits
-        let execution_result = tokio::time::timeout(
-            Duration::from_secs(30),
-            self.execute_sql_query(&rule.sql_query, scan_id),
-        )
-        .await??;
-
-        // Generate alerts from query results
-        let mut alerts = Vec::new();
-        for row in execution_result.rows {
-            let alert = self
-                .alert_manager
-                .generate_alert(&rule, &row, scan_id)
-                .await?;
-
-            if let Some(alert) = alert {
-                alerts.push(alert);
-            }
-        }
-
-        Ok(alerts)
-    }
-
-    // `execute_sql_query` delegates to the DataFusion execution layer
-    // described below — it does not touch a bare `redb::Database` handle.
-}
-```
-
-> **Note on rule execution.** `redb` is a key/value store with no SQL, `prepare`, or `bind` API, so detection rules are never run directly against a `redb::Database`. Per ADR-0006, validated/derived standard SQL is executed via an Apache DataFusion `SessionContext` whose catalog is populated by redb-backed per-collector `TableProvider` implementations. The runtime executor only ever sees the derived standard SQL produced by compile-time lowering — never the original custom dialect. The full pipeline (validation, predicate pushdown, schema catalog, execution, and degradation semantics) is specified in [`.kiro/specs/daemoneye-core-monitoring/design.md`](https://github.com/EvilBit-Labs/daemoneye/blob/main/.kiro/specs/daemoneye-core-monitoring/design.md) and [`spec/daemon_eye_spec_sql_to_ipc_detection_architecture.md`](https://github.com/EvilBit-Labs/daemoneye/blob/main/spec/daemon_eye_spec_sql_to_ipc_detection_architecture.md).
+A detection rule is one restricted SQL `SELECT`, parsed with `sqlparser` (`GenericDialect`), checked when it is loaded and run by Apache DataFusion over redb table providers (ADR-0006, [ADR-0018](../../adr/0018-detection-rules-are-written-in-restricted-sql.md)). The pipeline is described in [Query Pipeline](query-pipeline.md) and the accepted syntax in the [SQL Dialect Reference](sql-dialect-reference.md).
 
 ## Alert Generation and Management
 
@@ -507,6 +293,103 @@ impl AlertManager {
 ## Multi-Channel Alert Delivery
 
 Alerts are stored first and delivered from the stored record by one worker per sink, with retry, a per-sink circuit breaker, a dead-letter queue and a severity-aware queue cap. Local `stdout` and `file` sinks and the `webhook`, `syslog` and `email` network sinks share one `AlertSink` trait; the network sinks live in the `daemoneye-sinks` crate so only the agent links the TLS stack. The operator reference, the configuration knobs, the at-least-once keys and the health fields are in [Alert Delivery](alert-delivery.md); the decision is [ADR-0015](../../adr/0015-delivery-state-is-independent-of-the-detection-cursor.md).
+
+## Event Store
+
+Status: Implemented
+
+The agent keeps events, rules, alerts and delivery state in one redb file that it alone writes (`daemoneye-lib/src/storage/`). The CLI opens no store ([ADR-0017](../../adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Record values (processes, rules, alerts, deliveries, scans) are a one-byte codec version followed by postcard bytes; watermarks, the cursor and the schema version are bare integers.
+
+| Table                       | Key                                       | Value                                                      |
+| --------------------------- | ----------------------------------------- | ---------------------------------------------------------- |
+| `processes.events@<bucket>` | `(ts_ms, seq)`                            | process record                                             |
+| `idx:pid@<bucket>`          | pid (multimap)                            | `(ts_ms, seq)` pointers                                    |
+| `idx:ppid@<bucket>`         | parent pid (multimap)                     | `(ts_ms, seq)` pointers                                    |
+| `idx:name@<bucket>`         | 128 bits of BLAKE3 of the lowercased name | `(ts_ms, seq)` pointers                                    |
+| `idx:exe_hash@<bucket>`     | first 128 bits of the executable SHA-256  | `(ts_ms, seq)` pointers                                    |
+| `ingest_watermarks`         | collector id                              | highest committed sequence number                          |
+| `detection_cursor`          | collector id                              | time through which rules have run                          |
+| `detection_rules`           | rule id                                   | rule (the agent reads it; nothing in the agent writes it)  |
+| `alerts`                    | alert UUID                                | alert, including its completeness                          |
+| `alert_deliveries`          | sink name, `0x1F`, alert UUID             | delivery state ([Alert Delivery](alert-delivery.md))       |
+| `scans`                     | scan id                                   | scan metadata (defined; the agent does not write it today) |
+| `schema_version`            | `"version"`                               | `u32`, currently 2                                         |
+
+### Row key encoding
+
+The primary key is 16 bytes: `ts_ms` (`u64`, big-endian), `seq` (`u32`, big-endian) and 4 reserved zero bytes. Byte order therefore equals numeric order. `ts_ms` is the record's `collection_time`. `seq` is the row's index in its collection cycle; if that key is already taken (the clock stepped back), the next free sequence at that millisecond is used. Keys are unique but not strictly increasing.
+
+Index tables store only 16-byte pointers to the primary row. Name and hash terms can collide, so a lookup verifies each candidate against the row.
+
+### Time partitioning
+
+Each bucket has its own event table and four index tables. The bucket id is `ts_ms` divided by the bucket width. Retention deletes whole tables; the agent runs the sweep periodically.
+
+The event retention window is fixed at 7 days, so buckets are hourly. The store has code to switch to daily buckets for windows over 1,000 hours, but nothing sets such a window. `database.retention_days` does not change event retention; the agent applies it only to finished delivery rows.
+
+### Writer and group commit
+
+One writer task receives records over a bounded channel and commits them in groups: up to 2,000 records or 7 ms, whichever comes first, in one redb transaction. When the channel is full the producer waits; records are not dropped there. The writer stores each collector's highest sequence number in the same transaction as the rows, discards records at or below it, and reports a skipped number as a gap. Readers use redb's MVCC snapshots and do not block the writer.
+
+### Tunables
+
+| Setting                                 | Value                | Configurable                               |
+| --------------------------------------- | -------------------- | ------------------------------------------ |
+| Ingest channel capacity                 | 4,096 records        | No                                         |
+| Group commit size                       | 2,000 records        | No                                         |
+| Group commit window                     | 7 ms                 | No                                         |
+| Event retention                         | 7 days               | No                                         |
+| Parent-map window (`EventStore` helper) | 30 minutes           | No; the agent does not build the map today |
+| `database.page_cache_mb`                | 32 (range 4 to 1024) | Yes                                        |
+| `detection.posting_cache_max_entries`   | 256 lists            | Yes                                        |
+| `detection.posting_cache_max_postings`  | 1,024 per list       | Yes                                        |
+
+The memory effect of the configurable settings is covered in [Sizing the executor](query-pipeline.md#sizing-the-executor).
+
+### Completeness reasons
+
+Every evaluation and alert is `Complete` or `Degraded`. A degraded one carries at least one reason:
+
+| Reason                 | Meaning                                                       |
+| ---------------------- | ------------------------------------------------------------- |
+| `CollectorUnavailable` | The collector owning the table failed or missed its heartbeat |
+| `CollectionFailed`     | The collector returned an error this cycle                    |
+| `IngestFailed`         | This cycle's rows were not committed                          |
+| `SequenceGapDetected`  | A collector's sequence numbers skipped                        |
+| `ResourceLimit`        | The evaluation hit a resource bound                           |
+| `ResultCapped`         | More rows matched than the per-rule cap                       |
+| `ExecutionError`       | The plan could not be built or the run failed                 |
+
+### Schema change: export then rebuild
+
+Status: Implemented
+
+This is a library function (`storage::schema::migrate`) that no DaemonEye binary calls, and no production signer implements its `BundleSigner` trait. Today, an agent that finds a different `schema_version` refuses to start. There is no in-place migration.
+
+The function writes `<database>.rebuild-bundle` (mode `0600` on Unix) and a detached signature in `<database>.rebuild-bundle.sig`. The bundle is:
+
+1. the manifest length, `u64` little-endian;
+2. a postcard manifest: bundle format version (2), old schema version, write time and table names;
+3. the whole old database file.
+
+The old database is deleted only after the bundle has been read back from disk, its signature verified, its manifest matched against this run, and its tables matched against the manifest. A resumed run verifies the bundle again before deleting. Progress is kept in `<database>.migration`. After three failures the function returns a degraded read-only error. It reports the gap from the oldest archived event to the rebuild time to its caller; it does not replay collector write-ahead logs or store the gap.
+
+Retention sweeps are a separate path: they delete expired buckets without exporting them.
+
+### Audit ledger file
+
+Status: Implemented
+
+procmond writes the audit ledger in its own redb file ([ADR-0016](../../adr/0016-the-ledger-commits-what-procmond-records.md)).
+
+| Table               | Key                | Value                                              |
+| ------------------- | ------------------ | -------------------------------------------------- |
+| `audit_ledger`      | sequence number    | entry (batch, action or gap), hash-chained         |
+| `audit_checkpoints` | tree size          | checkpoint: root, time, frontier and signing state |
+| `audit_frontier`    | none (one row)     | current Merkle frontier                            |
+| `audit_meta`        | `"format_version"` | ledger file format, currently 1                    |
+
+A checkpoint is due every 64 entries. The signing key is stored beside the ledger as `<ledger file name>.key`.
 
 ## Performance Requirements and Optimization
 

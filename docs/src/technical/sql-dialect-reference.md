@@ -30,7 +30,21 @@ A rule may call exactly seven functions: `hex`, `instr`, `length`, `like`, `matc
 
 Infix `MATCH` does not parse in this dialect; write it as a function call.
 
-Syntax that looks like a function call but is its own grammar rule is refused at load by the same gate: `SUBSTR`/`SUBSTRING`, `TRIM`, `POSITION`, `EXTRACT`, `CEIL`, `FLOOR`, `OVERLAY`, `CONVERT`. `CAST`, `TRY_CAST`, `SAFE_CAST` and `::` are refused as casts. The regular-expression operators `~`, `~*`, `!~`, `!~*` and `SIMILAR TO` are refused by name: only `REGEXP` (or its `RLIKE` spelling) runs through the bounded, latency-timed path.
+Syntax that looks like a function call but is its own grammar rule is refused at load by the same gate: `SUBSTR`/`SUBSTRING`, `TRIM`, `POSITION`, `EXTRACT`, `CEIL`, `FLOOR`, `OVERLAY`, `CONVERT`, `MATCH ... AGAINST`, `STRUCT`, `MAP`, `ARRAY`, dictionary literals, lambdas and `IS JSON`. `CAST`, `TRY_CAST`, `SAFE_CAST`, `::` and typed string literals are refused as casts. The operators `~`, `~*`, `!~`, `!~*`, `GLOB` and `SIMILAR TO` are refused by name: only `REGEXP` (or its `RLIKE` spelling) runs through the bounded, latency-timed path.
+
+## Regex Pattern Bounds
+
+Status: Implemented
+
+A `REGEXP` pattern must be a string literal, so that it compiles when the rule is loaded.
+
+| Bound                | Value       | Effect                                                                                       |
+| -------------------- | ----------- | -------------------------------------------------------------------------------------------- |
+| Compiled size        | 256 KiB     | A larger pattern is refused at load. The figure is the `regex` crate's approximate estimate. |
+| Lazy DFA cache       | 256 KiB     | Never refuses a pattern; a full cache is reset and matching falls back to a slower engine.   |
+| Compiled-pattern LRU | 64 patterns | Bounds the number cached, since a compiled pattern's real size cannot be measured.           |
+
+The size limit leaves about five times what a Unicode-aware `\w` needs, so ordinary patterns are unaffected while a pattern built to expand is rejected. These are constants, not configuration (`daemoneye-lib/src/detection_bounds.rs`).
 
 ## Refused Constructs
 
@@ -40,6 +54,7 @@ Syntax that looks like a function call but is its own grammar rule is refused at
 | `GROUP BY`, `HAVING`                            | Same reason.                                                                                                                                                                                                                                        |
 | `ORDER BY`, `LIMIT`, `DISTINCT`, `TOP`, `FETCH` | The plan has no representation for them: `LIMIT 1` would compile to "every match". Narrow with predicates instead.                                                                                                                                  |
 | `JOIN`                                          | One table per rule.                                                                                                                                                                                                                                 |
+| Subqueries                                      | The planner cannot lower them.                                                                                                                                                                                                                      |
 | `WITH` (CTE), set operations, `VALUES`          | A rule is one plain `SELECT`.                                                                                                                                                                                                                       |
 | Table-valued functions in `FROM`                | No collector serves one; `SELECT * FROM readfile('/etc/passwd')` is refused at the `FROM`.                                                                                                                                                          |
 | Any statement other than `SELECT`               | `INSERT`, `UPDATE`, `DELETE`, `DROP`, `PRAGMA`, ... are refused by leading keyword.                                                                                                                                                                 |
