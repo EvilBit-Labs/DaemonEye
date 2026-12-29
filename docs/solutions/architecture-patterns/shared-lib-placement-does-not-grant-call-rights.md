@@ -22,6 +22,8 @@ tags:
 
 ## Context
 
+> **Note (2026-12-29):** the `AGENTS.md` lines and the `spec/` path quoted below are as they stood when this was written. The CLI now has no store access at all (ADR-0017), and the `spec/` tree has been removed; design lives in `docs/src`.
+
 Planning T5 produced two requirements saying rule-load and registration rejections must be audited. Both events happen in `daemoneye-agent`. The obvious implementation was to call `AuditLedger` (`daemoneye-lib/src/crypto.rs:172`): it is public, it exposes `add_entry` (`:187`), it hash-chains entries exactly the way an audit trail should, and it sits in the shared library both components already depend on.
 
 It also has zero production callers. A `grep` for `AuditLedger` across the workspace returns its own definition, its own unit tests, and prose in specs — nothing else. The plan initially made the agent its first caller, and a scope review caught that this inverts the privilege boundary the whole product rests on.

@@ -1,6 +1,6 @@
 # T4 · M3 — DataFusion feasibility gate: **GO**
 
-**Date:** 2026-09-19 · **Ticket:** [T4 · M3](<../../spec/full/tickets/T4_%C2%B7_M3_%E2%80%94_DataFusion_feasibility_spike_(gate).md>) · **Governs:** ADR-0006, T6
+**Date:** 2026-09-19 · **Ticket:** T4 · M3 (the DataFusion feasibility spike; its ticket file was in the since-removed `spec/` tree) · **Governs:** ADR-0006, T6
 
 DataFusion clears all three measured criteria. T6 proceeds on DataFusion; the hand-rolled executor contingency is not invoked. Two findings below qualify that verdict and one of them changes a stated constraint.
 
