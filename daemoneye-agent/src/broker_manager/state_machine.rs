@@ -194,9 +194,6 @@ impl BrokerManager {
     }
 
     /// Mark the agent startup as failed.
-    ///
-    /// This is called when the startup timeout expires before all collectors
-    /// have reported ready.
     #[allow(dead_code)]
     pub async fn mark_startup_failed(&self, reason: String) {
         let mut state = self.agent_state.write().await;
@@ -277,10 +274,11 @@ impl BrokerManager {
             let elapsed = start.elapsed();
             if elapsed >= timeout {
                 let pending = self.pending_collectors().await;
-                warn!(
+                // An error, so a default log level shows which collectors are not monitoring.
+                error!(
                     timeout_secs = timeout.as_secs(),
                     pending_collectors = ?pending,
-                    "Startup timeout expired waiting for collectors"
+                    "Startup timeout expired; continuing without these collectors"
                 );
 
                 // One missing collector must not take the agent down.

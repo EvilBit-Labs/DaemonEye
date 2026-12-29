@@ -13,8 +13,8 @@
 //! Loading → Ready → SteadyState
 //! ```
 //!
-//! - **Loading**: Agent starting, broker initializing, spawning collectors
-//! - **Ready**: All collectors registered and reported "ready"
+//! - **Loading**: Agent starting, broker initializing
+//! - **Ready**: Every collector still expected has registered; ones that missed the startup timeout are dropped
 //! - **`SteadyState`**: Normal operation, collectors monitoring (broadcasts "begin monitoring")
 
 mod collector_control;
@@ -84,7 +84,7 @@ pub struct BrokerManager {
     collector_admission: Option<Arc<crate::collector_admission::CollectorAdmission>>,
     /// The one detection engine: catalog, rule health, compiled plans and the pushed-task ledger.
     ///
-    /// Built here, beside the spawn-token store and for the same reason — it has exactly two
+    /// It has exactly two
     /// users, the admission gate that feeds it registrations and the agent loop that runs its
     /// clock, and a second instance would leave the planner reading a catalog nothing ever fills.
     detection_engine: Arc<Mutex<DetectionEngine>>,
@@ -183,7 +183,6 @@ fn collector_launcher(
     Arc<CollectorProcessManager>,
     Option<Arc<crate::collector_admission::CollectorAdmission>>,
 ) {
-    // Convert config to process manager config
     let pm_config = daemoneye_eventbus::process_manager::ProcessManagerConfig {
         collector_binaries: config.collector_binaries.clone(),
         default_graceful_timeout: Duration::from_secs(

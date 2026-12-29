@@ -424,7 +424,7 @@ pub struct ConfigUpdateRequest {
     pub config_changes: HashMap<String, serde_json::Value>,
     /// Whether to validate configuration before applying
     pub validate_only: bool,
-    /// Whether to restart collector after update
+    /// Ignored: a config update never restarts a collector
     pub restart_required: bool,
     /// Rollback configuration if update fails
     pub rollback_on_failure: bool,

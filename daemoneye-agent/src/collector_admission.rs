@@ -90,8 +90,8 @@ impl CollectorAdmission {
     /// the planner reads.
     ///
     /// The *same* [`SpawnTokenStore`] must back both, or nothing this agent spawned will ever
-    /// authenticate; [`Self::shares_token_store_with`] is the startup check for that. The same
-    /// holds for the engine, checked by [`Self::shares_engine_with`].
+    /// authenticate; `shares_token_store_with` is the startup check for that. The same
+    /// holds for the engine, checked by `shares_engine_with`.
     #[must_use]
     pub fn new(tokens: Arc<SpawnTokenStore>, engine: Arc<Mutex<DetectionEngine>>) -> Self {
         Self {
@@ -101,7 +101,7 @@ impl CollectorAdmission {
         }
     }
 
-    #[cfg_attr(unix, allow(dead_code))] // Unix registration is closed; only tests build the gate
+    #[cfg(not(unix))] // the Unix agent builds no gate to check
     /// Whether this gate verifies against exactly the store `other` mints into.
     ///
     /// A composition root asserts this at startup. Two stores that merely look alike issue tokens
@@ -114,10 +114,10 @@ impl CollectorAdmission {
         Arc::ptr_eq(&self.tokens, other)
     }
 
-    #[cfg_attr(unix, allow(dead_code))] // Unix registration is closed; only tests build the gate
+    #[cfg(not(unix))] // the Unix agent builds no gate to check
     /// Whether this gate feeds exactly the engine `other` plans against.
     ///
-    /// The engine equivalent of [`Self::shares_token_store_with`], and asserted at startup for the
+    /// The engine equivalent of `shares_token_store_with`, and asserted at startup for the
     /// same reason: two engines fail silently, with every rule deferring forever.
     #[must_use]
     pub fn shares_engine_with(&self, other: &Arc<Mutex<DetectionEngine>>) -> bool {

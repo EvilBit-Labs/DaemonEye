@@ -13,18 +13,18 @@ use std::collections::HashSet;
 #[non_exhaustive]
 #[allow(dead_code)] // Variants constructed by state machine methods, used in Task #15
 pub enum AgentState {
-    /// Agent is starting up, broker initializing, spawning collectors.
+    /// Agent is starting up, broker initializing.
     /// The agent waits for all expected collectors to register and report "ready".
     Loading,
 
-    /// All collectors have registered and reported "ready".
+    /// Every collector still expected has registered; ones that missed the startup timeout are no longer expected.
     Ready,
 
     /// Normal operation. Collectors are actively monitoring.
     /// The "begin monitoring" message is broadcast during `transition_to_steady_state()`.
     SteadyState,
 
-    /// Agent failed to start (collectors didn't report ready within timeout).
+    /// Agent failed to start.
     StartupFailed { reason: String },
 
     /// Agent is shutting down.

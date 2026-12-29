@@ -90,13 +90,6 @@ async fn test_rpc_lifecycle_operations() -> anyhow::Result<()> {
     let collector_id = "test-collector";
     let _client = manager.create_rpc_client(collector_id).await?;
 
-    // Verify methods are available
-    // In a full integration test, we would:
-    // 1. Start a collector with RPC server
-    // 2. Call start_collector_rpc and verify response
-    // 3. Call stop_collector_rpc and verify collector shuts down
-    // 4. Call restart_collector_rpc and verify collector restarts
-
     Ok(())
 }
 

@@ -450,7 +450,6 @@ impl RegistrationProvider for BrokerManager {
                 let current_state = self.agent_state().await;
                 if matches!(current_state, super::state::AgentState::Loading) {
                     info!("All expected collectors are ready, agent can transition to Ready state");
-                    // main.rs triggers the actual transition.
                 }
             }
         }

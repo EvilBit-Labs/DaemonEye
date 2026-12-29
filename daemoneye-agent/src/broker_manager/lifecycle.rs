@@ -221,7 +221,6 @@ impl BrokerManager {
     /// Ask every collector to shut down, then stop whatever is still running.
     #[cfg(not(unix))]
     async fn shutdown_collectors(&self) {
-        // Send graceful shutdown RPC to all collectors first
         info!("Sending graceful shutdown RPC to all collectors");
         let collector_ids: Vec<String> = {
             let clients = self.rpc_clients.read().await;
@@ -238,14 +237,11 @@ impl BrokerManager {
             }
         }
 
-        // Wait a bit for RPC responses
         tokio::time::sleep(Duration::from_secs(2)).await;
 
-        // Shutdown all managed collector processes (fallback to signals)
         info!("Shutting down managed collector processes");
         if let Err(e) = self.process_manager.shutdown_all().await {
             error!(error = %e, "Failed to shutdown all collector processes");
-            // Continue with broker shutdown even if collector shutdown fails
         } else {
             info!("All collector processes shut down successfully");
         }
