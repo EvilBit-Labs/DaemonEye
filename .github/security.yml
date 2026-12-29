@@ -5,8 +5,7 @@
 # This allows security researchers to report vulnerabilities privately
 # without creating public issues
 
-# The security policy is defined in .github/SECURITY.md
-# and the main SECURITY.md file in the repository root
+# The security policy is SECURITY.md in the repository root
 
 # Private vulnerability reporting is enabled by default when this file exists
 # and a SECURITY.md file is present in the repository root

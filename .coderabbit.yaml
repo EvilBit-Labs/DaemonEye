@@ -11,7 +11,7 @@ reviews:
     auto_title_instructions: >-
         Generate PR/MR titles following Conventional Commits format: type(scope): description. Use
         types: feat, fix, docs, style, refactor, perf, test, build, ci, chore. Use scopes: procmond,
-        daemoneye-agent, daemoneye-cli, daemoneye-lib, security-center, gui, core-feature,
+        daemoneye-agent, daemoneye-cli, daemoneye-lib, core-feature,
         process-monitoring, data-models, ipc, database, crypto, async, testing, integration,
         cross-platform. Keep descriptions concise and action-oriented.
     collapse_walkthrough: false
@@ -49,7 +49,7 @@ reviews:
         - label: database
           instructions: >-
               Apply when the PR/MR involves database operations, schema changes, or data storage. Includes
-              redb, PostgreSQL, or other database-related functionality.
+              redb or other database-related functionality.
         - label: crypto
           instructions: >-
               Apply when the PR/MR involves cryptographic functionality, hashing, digital signatures, or
@@ -77,10 +77,10 @@ reviews:
         - label: documentation
           instructions: >-
               Apply when the PR/MR involves documentation changes, README updates, or code comments.
-              Includes rustdoc, JSDoc, or markdown documentation.
+              Includes rustdoc or markdown documentation.
         - label: dependencies
           instructions: >-
-              Apply when the PR/MR updates dependency files like Cargo.toml, package.json, or other
+              Apply when the PR/MR updates dependency files like Cargo.toml, Cargo.lock, or other
               dependency management files.
         - label: priority:high
           instructions: >-
@@ -93,10 +93,10 @@ reviews:
         - daemoneye-agent/**
         - daemoneye-cli/**
         - daemoneye-lib/**
+        - daemoneye-eventbus/**
+        - daemoneye-sinks/**
         - collector-core/**
         - docs/src/**
-        - spec/**
-        - .kiro/**/*.md
         - .cursor/**/*.mdc
         - .github/**
         - "!.github/workflows/release.yml"
@@ -108,8 +108,6 @@ reviews:
         - "*.sh"
         - "*.py"
         - "*.js"
-        - "*.ts"
-        - "*.tsx"
         - justfile
         - "!target/**"
         - "!dist/**"
@@ -145,14 +143,14 @@ reviews:
           instructions: >-
               Shared library providing common functionality across all components. Enforce trait-based
               abstractions, security boundaries, comprehensive error handling. Focus on modularity,
-              testability, and performance. Flag any unsafe code or potential panics. Ensure all public
+              testability, and performance. Unsafe code and panics are rejected by the workspace lints, so do not flag them by hand. Ensure all public
               APIs are well-documented with rustdoc comments. Stability and performance of the library is
               critical.
         - path: collector-core/**
           instructions: >-
               Shared framework library providing common functionality for collectors, such as procmond.
               Enforce trait-based abstractions, security boundaries, comprehensive error handling. Focus
-              on modularity, testability, and performance. Flag any unsafe code or potential panics.
+              on modularity, testability, and performance. Unsafe code and panics are rejected by the workspace lints, so do not flag them by hand.
               Ensure all public APIs are well-documented with rustdoc comments. Stability and performance
               of the library is critical.
         - path: daemoneye-eventbus/**
@@ -170,16 +168,6 @@ reviews:
               Documentation source files. Enforce clear, technical writing for cybersecurity
               professionals. Focus on accuracy, completeness, and operational relevance. Flag missing
               security considerations or unclear technical explanations.
-        - path: spec/**
-          instructions: >-
-              Project specifications and architecture documents. Enforce technical accuracy, architectural
-              consistency, and clear requirements. Focus on security-first design principles and
-              operational constraints.
-        - path: .kiro/**
-          instructions: >-
-              Project documentation and specifications, written in spec-driven development, used by the
-              Kiro AI assistant. Enforce technical accuracy, architectural consistency, and clear
-              requirements. Focus on security-first design principles and operational constraints.
         - path: "*.md"
           instructions: >-
               Project documentation. Enforce clear, professional writing for security operations teams.
@@ -216,14 +204,6 @@ reviews:
           instructions: >-
               JavaScript files. Enforce modern JavaScript practices, security considerations, and
               maintainability. Focus on performance and compatibility.
-        - path: "*.ts"
-          instructions: >-
-              TypeScript files. Enforce TypeScript best practices, type safety, and security
-              considerations. Focus on maintainability and developer experience.
-        - path: "*.tsx"
-          instructions: >-
-              React TypeScript files. Enforce React and TypeScript best practices, component design
-              patterns, and security considerations. Focus on user experience and maintainability.
     slop_detection:
         label: slop
     auto_review:
@@ -239,8 +219,8 @@ reviews:
             mode: error
             requirements: >-
                 Must follow Conventional Commits specification: type(scope): description. Types: feat, fix,
-                docs, style, refactor, perf, test, build, ci, chore. Scopes: auth, api, cli, models,
-                detection, alerting, etc. Breaking changes indicated with ! in header or BREAKING CHANGE: in
+                docs, style, refactor, perf, test, build, ci, chore. Scopes: procmond,
+                daemoneye-agent, daemoneye-cli, daemoneye-lib, ipc, database, crypto, etc. Breaking changes indicated with ! in header or BREAKING CHANGE: in
                 footer.
     tools:
         shellcheck:
@@ -303,17 +283,16 @@ chat:
     allow_non_org_members: false
     integrations:
         jira:
-            usage: enabled
+            usage: disabled
 knowledge_base:
     code_guidelines:
         filePatterns:
-            - spec/**/*.md
+            - CODING_STANDARDS.md
+            - GOTCHAS.md
     issues:
         scope: local
     jira:
-        usage: enabled
-        project_keys:
-            - END
+        usage: disabled
     pull_requests:
         scope: local
     mcp:
@@ -340,12 +319,6 @@ code_generation:
                   public items, //! for module docs. Include # Arguments, # Returns, # Errors, and #
                   Examples sections. Emphasize trait-based abstractions, security boundaries, and
                   cross-component usage. Use ```rust for runnable examples.
-            - path: gui/**
-              instructions: >-
-                  Generate JSDoc comments following TypeScript/React format: /** */ for components and
-                  functions. Include @param, @returns, @example, and @since tags. Focus on user experience,
-                  real-time data handling, and security operations workflows. Use ```tsx for component
-                  examples.
     unit_tests:
         path_instructions:
             - path: "**/*.rs"
@@ -364,11 +337,6 @@ code_generation:
                   Generate CLI-focused unit tests using insta for snapshot testing and predicates for
                   validation. Test JSON/table output formatting, shell completions, error messages, and user
                   experience. Test both interactive and non-interactive modes.
-            - path: gui/**
-              instructions: >-
-                  Generate React/TypeScript unit tests using Jest and React Testing Library. Test component
-                  rendering, user interactions, state management, and API integration. Focus on
-                  accessibility and responsive design testing.
 issue_enrichment:
     auto_enrich:
         enabled: true
@@ -387,7 +355,7 @@ issue_enrichment:
             - label: enhancement
               instructions: >-
                   Apply when the issue requests new features or improvements. This includes new CLI options,
-                  new LLM providers, new output formats, performance improvements, or usability
+                  new alert sinks, new output formats, performance improvements, or usability
                   enhancements.
             - label: documentation
               instructions: >-

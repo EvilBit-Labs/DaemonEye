@@ -322,7 +322,7 @@ impl CatalogChange {
 /// wire and never verified, so keying on it would hand `processes` to any collector willing to
 /// claim that type.
 ///
-/// `.kiro/specs/daemoneye-core-monitoring/design.md` reserves four collector identities —
+/// The design reserves four collector identities —
 /// `procmond`, `netmond`, `fsmond`, `perfmond`. Only procmond exists today, and the one table it
 /// declares is `processes` (`procmond/src/pushdown_eval/schema.rs`). The other three get entries
 /// here when they declare tables; inventing names for them now would reserve names nothing serves.

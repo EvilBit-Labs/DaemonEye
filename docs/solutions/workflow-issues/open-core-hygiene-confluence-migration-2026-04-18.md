@@ -43,7 +43,7 @@ Use grep for known paid-tier vocabulary, internal hyperlinks, ticket IDs, and st
 grep -r -n "Business Tier\|Enterprise Tier\|Security Center\|Proxy Node\|mTLS\|STIX\|TAXII\|federation" docs/ spec/ AGENTS.md
 
 # Internal wiki hyperlinks
-grep -r -n "evilbitlabs.atlassian.net" .
+grep -r -n "your-instance.atlassian.net" .
 
 # Jira/ticket IDs
 grep -r -n -E "END-[0-9]+|ENDI-[0-9]+" --include="*.md"
@@ -196,7 +196,7 @@ docs: remove paid-tier + internal planning docs from public repo
 docs: scrub residual paid-tier content from mdbook user-facing docs
 ```
 
-Commit bodies should enumerate what moved where ("Pricing content migrated to Confluence page id=1802381") so `git log` itself is the migration audit trail.
+Commit bodies should enumerate what moved where ("Pricing content migrated to Confluence page id=<id>") so `git log` itself is the migration audit trail.
 
 ## Why This Matters
 
@@ -229,8 +229,8 @@ Do **not** apply this workflow for:
 Before:
 
 ```markdown
-| Business Features   | [.kiro/specs/business-tier-features/requirements.md](./.kiro/specs/business-tier-features/requirements.md)       |
-| Enterprise Features | [.kiro/specs/enterprise-tier-features/requirements.md](./.kiro/specs/enterprise-tier-features/requirements.md)   |
+| Business Features   | `.kiro/specs/business-tier-features/requirements.md`       |
+| Enterprise Features | `.kiro/specs/enterprise-tier-features/requirements.md`   |
 ```
 
 After (the directories never existed — phantom links):
@@ -251,17 +251,17 @@ After (the directories never existed — phantom links):
      -G "https://your-instance.atlassian.net/wiki/rest/api/content/search?limit=5" | jq '.results'
    ```
 
-   Returns `Pricing (id=1802381)`.
+   Returns `Pricing (id=<id>)`.
 
 3. Size-check: fetched page body is 0 chars. Repo file is 8,412 chars. Ratio 0.00 — **stop, don't delete**.
 
-4. Migrate with pandoc+curl (`upload_confluence.sh docs/src/pricing.md "Pricing" 1802381`). Returns `OK: Pricing -> id=1802381`.
+4. Migrate with pandoc+curl (`upload_confluence.sh docs/src/pricing.md "Pricing" <id>`). Returns `OK: Pricing -> id=<id>`.
 
 5. Re-verify: fetched body is now 7,981 chars of stripped text. Ratio 0.95 — acceptable (losses are markdown emphasis and link URL compaction).
 
 6. `git rm docs/src/pricing.md`, update `docs/src/SUMMARY.md`, grep for dangling references to `pricing.md`, fix.
 
-7. Commit with body: `Pricing content migrated to Confluence page id=1802381 on 2026-04-17. Repo copy removed.`
+7. Commit with body: `Pricing content migrated to Confluence page id=<id> on 2026-04-17. Repo copy removed.`
 
 ### Boundary footnote examples
 

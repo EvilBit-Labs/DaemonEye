@@ -1,157 +1,59 @@
-# DaemonEye Release Process
+# Release Process
 
-This document describes how to build and release DaemonEye binaries using GoReleaser with platform-specific configurations.
+No release has been published. The workflow and GoReleaser configurations below are in the repository but have never run for a release tag.
 
-## Overview
+## What a tag does
 
-DaemonEye uses separate GoReleaser configurations for each platform to avoid cross-compilation issues:
+Pushing a tag that matches `v*.*.*` starts [`.github/workflows/release.yml`](../.github/workflows/release.yml). It runs one job per operating system, each calling `goreleaser release --clean` with its own configuration:
 
-- **macOS**: `.goreleaser-macos.yaml` - Native builds on macOS
-- **Linux**: `.goreleaser-linux.yaml` - Native builds on Linux
-- **Windows**: `.goreleaser-windows.yaml` - Native builds on Windows
+| Job     | Configuration              | Targets                                                 |
+| ------- | -------------------------- | ------------------------------------------------------- |
+| Linux   | `.goreleaser-linux.yaml`   | `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` |
+| macOS   | `.goreleaser-macos.yaml`   | `x86_64-apple-darwin`, `aarch64-apple-darwin`           |
+| Windows | `.goreleaser-windows.yaml` | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`     |
 
-## Quick Start
+Each configuration builds `procmond`, `daemoneye-agent` and `daemoneye-cli` with `cargo build --release` and appends to the GitHub release for the tag. Archives and checksums are GoReleaser's defaults; the configurations do not customize them.
 
-### Automated Release (GitHub Actions)
+Check these on the first real release:
 
-1. Create and push a tag:
+- All three jobs use the default checksum file name, so their uploads to one release may collide.
+- The Linux job installs an `aarch64` cross compiler; that cross build has not been exercised by a release.
+
+## Cutting a release
+
+1. Confirm CI is green on `main`.
+
+2. Set the version in the workspace `Cargo.toml`, rebuild so that `Cargo.lock` picks it up, and merge both files in one pull request. The release build runs `cargo fetch --locked`, which fails on a stale lockfile.
+
+3. A maintainer creates and pushes a signed tag:
 
    ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
+   git tag -s v0.1.0 -m "v0.1.0"
+   git push origin v0.1.0
    ```
 
-2. GitHub Actions will automatically:
+4. Check all three jobs and the assets on the GitHub release.
 
-   - Build binaries on each platform
-   - Create GitHub releases
-   - Upload artifacts
+## Testing a configuration locally
 
-### Manual Release
-
-#### macOS
+Run the recipe for the operating system you are on. It builds a snapshot and publishes nothing:
 
 ```bash
-# On macOS system
-goreleaser release --config .goreleaser-macos.yaml
+just goreleaser-test-macos    # or goreleaser-test-linux, goreleaser-test-windows
+mise exec -- goreleaser check --config .goreleaser-macos.yaml
 ```
 
-#### Linux
+The configurations have a `before` hook that runs `rustup default stable`, which changes your default Rust toolchain.
 
-```bash
-# On Linux system
-goreleaser release --config .goreleaser-linux.yaml
-```
+The `goreleaser-check`, `goreleaser-build` and `goreleaser-snapshot` recipes pass no `--config`, and there is no default GoReleaser file in the repository, so they do not test the release configurations.
 
-#### Windows
+## Not wired up
 
-```bash
-# On Windows system
-goreleaser release --config .goreleaser-windows.yaml
-```
+These are planned or intended, with no tracking issue for the release pipeline:
 
-## Configuration Details
+- Artifact signing and build provenance attestations. The workflow requests the `attestations` permission but has no attestation step.
+- Homebrew or other package publishing. The macOS job receives a tap token that no configuration uses.
+- A changelog file.
+- Version bumping with `cargo release`. The `just release*` recipes exist, but `.cargo-release.toml` names a package that is not in the workspace.
 
-### Platform-Specific Builds
-
-Each configuration targets specific architectures:
-
-- **macOS**: `aarch64-apple-darwin`, `x86_64-apple-darwin`
-- **Linux**: `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`
-- **Windows**: `aarch64-pc-windows-msvc`, `x86_64-pc-windows-msvc`
-
-### Build Tools
-
-- **macOS**: Uses native `cargo` (no cross-compilation issues)
-- **Linux**: Uses native `cargo` (no cross-compilation issues)
-- **Windows**: Uses native `cargo` (no cross-compilation issues)
-
-### Disabled Features
-
-All configurations disable platform-specific packaging:
-
-- `archive: disable: true`
-- `brew: disable: true`
-- `snapcraft: disable: true`
-- `chocolatey: disable: true`
-
-This ensures only GitHub releases are created.
-
-## CI/CD Integration
-
-### GitHub Actions
-
-The `.github/workflows/release.yml` file provides:
-
-1. **Parallel builds** on all three platforms
-2. **Automatic triggering** on tag pushes
-3. **Rust toolchain setup** for each platform
-4. **GoReleaser installation** and execution
-
-### Other CI Systems
-
-For other CI systems, use the same pattern:
-
-```bash
-# Option 1: Install via package manager (recommended)
-# Ubuntu/Debian:
-# sudo apt update && sudo apt install goreleaser
-
-# macOS:
-# brew install goreleaser
-
-# Windows:
-# choco install goreleaser
-
-# Option 2: Download and verify manually
-# Download the latest release
-curl -L -o goreleaser.tar.gz https://github.com/goreleaser/goreleaser/releases/latest/download/goreleaser_Linux_x86_64.tar.gz
-
-# Verify checksum (replace with actual checksum from release page)
-echo "expected_checksum  goreleaser.tar.gz" | sha256sum -c
-
-# Extract and install
-tar -xzf goreleaser.tar.gz
-sudo mv goreleaser /usr/local/bin/
-
-# Run platform-specific build
-goreleaser release --config .goreleaser-<platform>.yaml
-```
-
-## Troubleshooting
-
-### Common Issues
-
-1. **Cross-compilation failures**: Use native builders for each platform
-2. **Missing system headers**: Ensure proper toolchain setup
-3. **Framework linking issues**: Use native cargo instead of cargo-zigbuild
-
-### Debug Commands
-
-```bash
-# Test build locally
-goreleaser build --config .goreleaser-macos.yaml --snapshot
-
-# Check configuration
-goreleaser check --config .goreleaser-macos.yaml
-
-# Verbose output
-goreleaser release --config .goreleaser-macos.yaml --verbose
-```
-
-## Release Artifacts
-
-Each platform build creates:
-
-- **procmond**: Process monitoring daemon
-- **daemoneye-agent**: Detection orchestrator
-- **daemoneye-cli**: Command-line interface
-
-All binaries are uploaded to GitHub releases with platform-specific naming.
-
-## Security Considerations
-
-- All builds use `--release` flag for optimized binaries
-- Dependencies are locked with `Cargo.lock`
-- No cross-compilation reduces attack surface
-- Native builds ensure proper system integration
+Service installation and deployment files are [#422](https://github.com/EvilBit-Labs/DaemonEye/issues/422) and [#423](https://github.com/EvilBit-Labs/DaemonEye/issues/423).

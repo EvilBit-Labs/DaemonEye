@@ -84,7 +84,7 @@ Per AGENTS.md rule 01, merges are performed by a human maintainer via Mergify (t
 
 ### 4.1 Unix Socket Path Limit Is 107 Bytes
 
-`sockaddr_un.sun_path` is 108 bytes including the trailing NUL — the usable limit is **107**, not 255. Validate socket paths against 107.
+`sockaddr_un.sun_path` is 108 bytes including the trailing NUL — the usable limit is **107**, not 255. Validate socket paths against 107. That is Linux: on macOS `sun_path` is 104 bytes, so the limit is 103, and the check in `daemoneye-lib/src/config.rs` does not yet account for it ([#437](https://github.com/EvilBit-Labs/DaemonEye/issues/437)).
 
 ### 4.2 ssdeep Stays Off the Cryptographic Hasher
 

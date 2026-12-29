@@ -1,64 +1,44 @@
-# DaemonEye Documentation
+# DaemonEye
 
-Welcome to the DaemonEye documentation. DaemonEye is a high-performance, security-focused process monitoring system built in Rust. The product is pre-release; this documentation covers architecture, design, technical specifications, security, testing, and contribution guidelines.
+DaemonEye collects process information on a host, runs detection rules against it, and delivers alerts. It is written in Rust. There is no inbound network listener, alert delivery is outbound only, and telemetry leaves the host only through sinks an operator configures.
 
-## What is DaemonEye?
+This repository is the open-source Community tier, licensed under Apache 2.0. Commercial tiers extend this foundation, are sold separately and are not in this repository.
 
-DaemonEye is an agent-centric system monitoring tool designed for cybersecurity professionals, threat hunters, and security operations centers. It provides process monitoring, SQL-based threat detection, and alert delivery, with a focus on silent observation and audit-grade integrity.
+## Who it is for
 
-## Key Features
+Security operators, incident responders and threat hunters who work in sensitive, restricted or air-gapped environments and want process visibility without sending data to an outside service.
 
-- **Real-time Process Monitoring**: Continuous monitoring of system processes with minimal performance impact
-- **SQL-Based Detection**: Detection rules expressed in a SQL-like DSL with AST validation
-- **Cross-Platform Support**: Linux and Windows primary; macOS and FreeBSD secondary
-- **Audit-Grade Integrity**: BLAKE3 hash-chained audit ledger with a Merkle tree, Ed25519-signed checkpoints and offline inclusion proofs (local evidence of alteration)
-- **Air-Gap Friendly**: Fully functional offline; no automatic egress
-- **Security-Focused**: Built with security best practices and minimal attack surface
+## Components
 
-DaemonEye is distributed as open-core. This repository contains the Community tier — the agent-side foundation. Commercial-tier offerings (fleet management, GUI, federation, kernel-level collectors) extend this foundation and are sold separately through evilbitlabs.io; they are not in this repo.
+| Component         | Role                                                                      |
+| ----------------- | ------------------------------------------------------------------------- |
+| `procmond`        | Privileged process collector and sole writer of the audit ledger          |
+| `daemoneye-agent` | Orchestrator: event bus broker, event store, detection and alert delivery |
+| `daemoneye-cli`   | Operator command line. A placeholder today                                |
 
-## Three-Component Security Architecture
+## The ShadowHunt use case
 
-DaemonEye follows a three-component security architecture:
+A web server that spawns a shell is worth watching, and often worth watching before anyone reacts to it. ShadowHunt is the workflow DaemonEye is built around:
 
-1. **procmond (Collector)**: Privileged process monitoring daemon built on the collector-core framework with minimal attack surface
-2. **daemoneye-agent (Orchestrator)**: User-space orchestrator with:
-   - Embedded EventBus broker for multi-collector coordination via topic-based pub/sub messaging
-   - RPC service for collector lifecycle management (start/stop/restart/health checks)
-   - IPC server for CLI communication using protobuf over Unix sockets/named pipes
-   - Alert management with multi-channel delivery
-3. **daemoneye-cli**: Command-line interface for queries and system management
+| Step             | What happens                                                                 | Today                                                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Passive baseline | `procmond` records process metadata and parent/child relationships           | `procmond` collects, but the agent cannot yet receive the data ([#431](https://github.com/EvilBit-Labs/DaemonEye/issues/431))             |
+| Rule trigger     | A rule such as "Apache spawned bash" matches                                 | Rule evaluation and alert delivery are built. Operators cannot add rules yet ([#91](https://github.com/EvilBit-Labs/DaemonEye/issues/91)) |
+| Focused trace    | The matching process and its descendants are traced closely on the same host | Planned, not built                                                                                                                        |
+| Analyst review   | An analyst queries the records and decides what to do                        | Planned ([#91](https://github.com/EvilBit-Labs/DaemonEye/issues/91))                                                                      |
 
-This separation ensures robust security by isolating privileged operations from network functionality while enabling scalable multi-collector architectures with RPC-based lifecycle management.
+DaemonEye does not enforce. It does not kill, block, quarantine or isolate anything; the analyst decides on containment and acts with other tools.
 
-## Documentation Structure
+## Status
 
-This documentation is organized into several sections:
+DaemonEye is pre-1.0 and has no published releases. The parts exist but are not yet connected into a usable product: there is no working collection path from `procmond` to the agent, no supported way to load rules, and no way to query results. Version 1.0 means everything works from the command line. The remaining work is tracked in [epic #64](https://github.com/EvilBit-Labs/DaemonEye/issues/64).
 
-- **[Getting Started](./getting-started.md)**: Prerequisites, privilege model, and architectural orientation
-- **[Project Overview](./project-overview.md)**: Detailed project information and value propositions
-- **[Architecture](./architecture.md)**: System architecture and design principles
-- **[Technical Documentation](./technical.md)**: Technical specifications and implementation details
-- **[Security](./security.md)**: Security model and design overview
-- **[Testing](./testing.md)**: Testing strategies and guidelines
-- **[Contributing](./contributing.md)**: Contribution guidelines and development setup
+## Where to go next
 
-> **Note:** Installation, deployment, operator, CLI, and API reference documentation will be published with the v1.0.0 release. For the latest project status, see the repository README.
-
-## Getting Help
-
-If you need help with DaemonEye:
-
-1. Check the [Getting Started](./getting-started.md) guide
-2. Review the [Architecture](./architecture.md) and [Technical Documentation](./technical.md)
-3. Consult the [Security](./security.md) section for the security model
-4. Join the community discussions on GitHub
-5. Contact support for commercial assistance
-
-## License
-
-The DaemonEye components in this repository — procmond, daemoneye-agent, daemoneye-cli, daemoneye-lib, collector-core, daemoneye-eventbus — are licensed under Apache 2.0. Commercial extensions ship separately; see evilbitlabs.io for details.
-
----
-
-*This documentation tracks the development state of the DaemonEye Community tier and is updated as the codebase evolves.*
+- [Getting Started](./getting-started.md): build from source and run what works today
+- [Operator Workflows](./operator-workflows.md): how operating DaemonEye is designed to work
+- [Requirements](./requirements.md): numbered requirements and their status
+- [Architecture](./architecture.md): components and boundaries
+- [Technical Documentation](./technical.md): detection, alerting, IPC and collectors
+- [Security](./security.md): security model
+- [Testing](./testing.md) and [Contributing](./contributing.md)

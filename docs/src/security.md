@@ -1,524 +1,193 @@
-# Security Documentation
+# Security Design
 
-This document is the operator-facing security guide for DaemonEye — threat model, security considerations, configuration, and best practices.
+This page states DaemonEye's security design and how much of it is built. Vulnerability reporting is in [SECURITY.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/SECURITY.md). Coding rules that protect these properties are in [CODING_STANDARDS.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/CODING_STANDARDS.md). Commercial tiers extend this foundation, are sold separately and are not in this repository.
 
-> For the in-depth security architecture, formal threat model, and compliance-control mapping (NIST SP 800-53, FISMA/FedRAMP/CMMC, ISSO guidance), see [Security Design Overview](./technical/security_design_overview.md). This page stays at the operator/deployment level; that one is the deep reference.
+## Threat model
 
----
+Status: Implemented
 
-## Table of Contents
+DaemonEye observes processes on a host and alerts on rules. It does not block, kill, quarantine or isolate anything.
 
-[TOC]
+| Concern                                             | What exists against it                                 | Limit                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| A rule used to run arbitrary SQL or reach the host  | Load-time validation and a locked-down executor        | Rules run inside the agent process, with no OS sandbox                  |
+| Remote attack on the monitor                        | No component listens on a network port                 | Enabled alert sinks make outbound connections                           |
+| Another local user reading or injecting IPC traffic | Owner-only socket permissions on Unix                  | The bus has no client authentication; the same user or root can connect |
+| A process posing as a collector                     | Per-spawn token at registration                        | Registration only, not the bus connection                               |
+| Alteration of the record of what `procmond` saw     | Hash-chained Merkle ledger with signed checkpoints     | Root with the signing key can rewrite it                                |
+| Secrets in command lines spreading to third parties | Network sinks omit command lines unless a sink opts in | Stored data is only partly redacted                                     |
 
----
+DaemonEye does not defend against a hostile root or Administrator, a compromised kernel, or someone with physical access. It does not encrypt its databases; protect them with file permissions and disk encryption.
 
-## Threat Model
+## Privileges
 
-### Attack Vectors
+Three binaries run separately. `procmond` collects, `daemoneye-agent` detects and delivers alerts, and `daemoneye-cli` is the operator tool. The workspace forbids `unsafe` code and release builds keep integer overflow checks.
 
-DaemonEye is designed to protect against various attack vectors:
+### procmond privilege detection
 
-1. **Process Injection**: Monitoring for code injection techniques
-2. **Privilege Escalation**: Detecting unauthorized privilege changes
-3. **Persistence Mechanisms**: Identifying malicious persistence techniques
-4. **Lateral Movement**: Monitoring for lateral movement indicators
-5. **Data Exfiltration**: Detecting suspicious data access patterns
+Status: Implemented
 
-### Security Boundaries
+`procmond` detects what it was started with and changes nothing: `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH` on Linux, UID 0 on macOS and FreeBSD. Windows always reports degraded mode ([#149](https://github.com/EvilBit-Labs/DaemonEye/issues/149)). It runs with whatever privileges its parent gave it for its whole life.
 
-DaemonEye implements strict security boundaries:
+### procmond privilege manager
 
-- **Process Isolation**: Components run in separate processes
-- **Privilege Separation**: Minimal required privileges per component
-- **Network Isolation**: No listening ports by default
-- **Data Encryption**: Sensitive data encrypted at rest and in transit
-- **Audit Logging**: Comprehensive audit trail for all operations
+Status: Planned (#103)
 
-## Security Architecture
+Requesting enhanced privileges, dropping to a retained set after initialization and recording each change in the ledger are not built.
 
-### Three-Component Security Model
+### Agent privilege drop
 
-The three-component architecture provides defense in depth:
+Status: Planned (#193)
 
-```text
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│    ProcMonD     │    │ daemoneye-agent   │    │   daemoneye-cli   │
-│  (Privileged)   │◄──►│  (User Space)   │◄──►│  (Management)   │
-│                 │    │                 │    │                 │
-│ • Process Enum  │    │ • Alerting      │    │ • Queries       │
-│ • File Hashing  │    │ • Network Ops   │    │ • Configuration │
-│ • Audit Logging │    │ • Rule Engine   │    │ • Monitoring    │
-└─────────────────┘    └─────────────────┘    └─────────────────┘
-```
+The agent's drop is a stub that reports success without changing identity. Startup continues with whatever privileges the agent has.
 
-### Privilege Management
+### Operator CLI
 
-**ProcMonD (Privileged)**:
+Status: Planned (#91)
 
-- Requires `CAP_SYS_PTRACE` capability
-- Runs with minimal required privileges
-- Drops privileges after initialization
-- Isolated from network operations
+The design is that `daemoneye-cli` reaches the agent over IPC only and opens no database ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Today it opens the database file directly and prints statistics, so it needs file access to that database.
 
-**daemoneye-agent (User Space)**:
+### Store separation
 
-- Runs as non-privileged user
-- Handles network operations
-- No direct system access
-- Communicates via IPC only
+Status: Planned (#429)
 
-**daemoneye-cli (Management)**:
+`procmond` writes its ledger and a write-ahead log, and also opens a `--database` file whose default path is the same as the agent's event store. The agent does not read the ledger.
 
-- Runs as regular user
-- Read-only access to data
-- No system modification capabilities
-- Audit all operations
+## IPC trust boundary
 
-## Security Features
+Both channels are Unix domain sockets or Windows named pipes. Neither is encrypted. A `procmond` started without a broker also listens on the protobuf transport. Framing details are in [IPC](./technical/ipc.md).
 
-### Memory Safety
+### CLI channel
 
-DaemonEye is built in Rust with memory safety guarantees:
+Status: Implemented
 
-```rust,ignore
-// No unsafe code allowed
-#![forbid(unsafe_code)]
+The agent serves it on `/var/run/daemoneye/agent-cli.sock` (`\\.\pipe\daemoneye\agent-cli` on Windows). Frames are a length, a CRC32C and a protobuf message, limited to 64 KiB on this server and 8 connections. CRC32C detects corruption; it does not authenticate. On Unix the socket is mode `0600`, and a parent directory the agent creates is `0700`. On Windows neither channel sets a security descriptor on its pipe.
 
-// Safe memory management
-fn create_process_info(process: &Process) -> ProcessInfo {
-    ProcessInfo {
-        pid: process.pid().as_u32(),
-        name: process.name().to_string(),
-        executable_path: process.exe().map(|p| p.to_string_lossy().to_string()),
-        // ... other fields
-    }
-}
-```
+The request handler is a placeholder that returns an empty success ([#91](https://github.com/EvilBit-Labs/DaemonEye/issues/91)).
 
-### Input Validation
+### Collector event bus
 
-Comprehensive input validation prevents injection attacks:
+Status: Implemented for the controls below; delivery from a socket client is Planned ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436))
 
-```rust,ignore
-use validator::{Validate, ValidationError};
+`procmond` and the agent are designed to talk through a broker inside the agent. `procmond` can connect, but the broker does not yet read the frames it sends, so nothing crosses this path today. Frames are length-prefixed with a 1 MiB limit and have no CRC. On Unix the socket is `0600`, and a parent directory the broker creates is `0700`.
 
-#[derive(Validate)]
-pub struct DetectionRule {
-    #[validate(length(min = 1, max = 1000))]
-    pub name: String,
+Client authentication is off: any process that can open the socket can connect ([#432](https://github.com/EvilBit-Labs/DaemonEye/issues/432)). Transport clients are refused subscriptions to restricted and other non-public topics, including `events.alert.new`.
 
-    #[validate(custom = "validate_sql")]
-    pub sql_query: String,
+### Collector registration
 
-    #[validate(range(min = 1, max = 1000))]
-    pub priority: u32,
-}
+Status: Implemented
 
-fn validate_sql(sql: &str) -> Result<(), ValidationError> {
-    // Validate SQL syntax and prevent injection
-    let ast = sqlparser::parse(sql)?;
-    validate_ast(&ast)?;
-    Ok(())
-}
-```
+The agent mints a token for each collector it spawns and hands it over in an owner-only file. Registration without the matching token is refused, and if the token store cannot be opened every registration is refused. This is the agent's side; `procmond` does not send its registration request yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). Reserved table names, such as `processes`, can be owned only by the collector identity they are reserved for ([ADR-0010](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0010-reserved-table-names-bind-to-an-authenticated-identity.md)). On Windows the token directory's permissions are inherited and not verified.
 
-### Cryptographic Integrity
+## Rule safety
 
-BLAKE3 hashing and Ed25519 signatures ensure data integrity:
+A rule is untrusted input. It is checked when loaded and runs in a session that can do little else. There is no supported way for an operator to load rules yet ([#91](https://github.com/EvilBit-Labs/DaemonEye/issues/91)).
 
-```rust,ignore
-use blake3::Hasher;
-use ed25519_dalek::{Keypair, Signature};
+### Load-time validation
 
-pub struct IntegrityChecker {
-    hasher: Hasher,
-    keypair: Keypair,
-}
+Status: Implemented
 
-impl IntegrityChecker {
-    pub fn hash_data(&self, data: &[u8]) -> [u8; 32] {
-        self.hasher.update(data).finalize().into()
-    }
+The rule is parsed with `sqlparser` (`GenericDialect`, with a recursion limit) and its whole syntax tree is checked. It must be one `SELECT`. Function calls outside `hex`, `instr`, `length`, `like`, `match`, `regexp` and `unhex` are refused, as are casts, aggregates, `GROUP BY`, `HAVING` and subqueries nested deeper than `max_subquery_depth`, as is function-like syntax such as `SUBSTR` and `TRIM` that parses to its own syntax node. A subquery within the depth limit passes this check. The planner then refuses any rule it cannot lower, expression subqueries included. It does not yet refuse a derived table in `FROM`: such a rule plans as a scan of the named table and the derived query's filter is ignored ([#440](https://github.com/EvilBit-Labs/DaemonEye/issues/440)).
 
-    pub fn sign_data(&self, data: &[u8]) -> Signature {
-        self.keypair.sign(data)
-    }
+While no collector has registered a schema there is nothing to plan against, so a rule the planner would refuse loads and waits deferred until one does ([ADR-0009](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0009-refuse-rules-the-planner-cannot-lower.md), [ADR-0018](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0018-detection-rules-are-written-in-restricted-sql.md)). The accepted language is in the [SQL Dialect Reference](./technical/sql-dialect-reference.md).
 
-    pub fn verify_signature(&self, data: &[u8], signature: &Signature) -> bool {
-        self.keypair.verify(data, signature).is_ok()
-    }
-}
-```
+### Execution
 
-### Audit Ledger
+Status: Implemented
 
-procmond writes a hash-chained Merkle ledger to its own file (`audit.ledger_path`, default `/var/lib/daemoneye/audit.redb`, mode `0640`). Each collection cycle's recorded events and each procmond action (start, privileges detected, config update received, executable-hash drift, clean stop, signing key created or failed) is one entry. Every 64 entries, and at clean stop, a checkpoint records the tree root and is Ed25519-signed (`audit.signing_enabled`, default `true`). The key is `<ledger file name>.key` beside the ledger, mode `0400`, created only for an empty ledger and never regenerated. Design record: [ADR-0016](../adr/0016-the-ledger-commits-what-procmond-records.md).
+DataFusion runs SQL derived from the rule, not the original text, over redb table providers. The session is built without default functions and registers only the same seven. It draws on a bounded memory pool with no spill to disk. See [Query Pipeline](./technical/query-pipeline.md).
 
-**What a verified ledger means.** Verification reports the first sequence and the check that fails (entry hash, chain link, sequence gap, Merkle root, checkpoint root, checkpoint signature or checkpoint key), and lists every signing key id with any key change or signed-to-unsigned transition. A clean result means internally consistent, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently under the same key id. Detecting that needs a checkpoint you kept off the host: export one with `export_checkpoint`, store it elsewhere, and pass it to verification as trusted; it covers only the history up to its tree size. A trusted key id detects a ledger rebuilt under a different key or with signing off (and a ledger with no checkpoint), not a same-key rewrite or a rollback. Entries after the last checkpoint are not signed. An inclusion proof binds a leaf to a root; a changed stated total is not always detected. Commercial tiers extend this foundation, are sold separately and are not in this repo.
+### Separate sandbox for the detection engine
 
-**Scope.** Only broker-connected (actor) mode keeps a ledger; standalone mode has no WAL to commit from and records nothing. Reading the ledger while procmond writes it needs byte-range file locks. On platforms without them (for example FreeBSD) procmond still writes the ledger, but the read-only handle reports the platform as unsupported and verification is not available there.
+Status: Not built (post-v1.0)
 
-**A ledger that refuses or fails.** A ledger that cannot be opened, fails its start-up consistency check or fails to commit never stops collection. procmond's health check and heartbeat report degraded, and the health check names the ledger. A failed or missing signing key yields unsigned checkpoints and a key-failure entry. To recover:
+Rules execute inside the agent process. There is no process or operating-system sandbox around them.
 
-1. Stop procmond.
+## Audit ledger
+
+Status: Implemented
+
+`procmond` writes a hash-chained RFC 6962 Merkle ledger to its own file (`audit.ledger_path`, default `/var/lib/daemoneye/audit.redb`, mode `0640`). Agent and CLI actions are not ledger entries. Each collection cycle's recorded events and each `procmond` action (start, privileges detected, config update received, executable-hash drift, clean stop, signing key created or failed) is one entry. Every 64 entries, and at clean stop, a checkpoint records the tree root and is Ed25519-signed (`audit.signing_enabled`, default `true`). The key is `<ledger file name>.key` beside the ledger, mode `0400`, created only for an empty ledger and never regenerated. Design record: [ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md).
+
+**What a verified ledger means.** The ledger is local evidence of alteration. Verification reports the first sequence and the check that fails (entry hash, chain link, sequence gap, Merkle root, checkpoint root, checkpoint signature or checkpoint key), and lists every signing key id with any key change or signed-to-unsigned transition. A clean result means internally consistent, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently under the same key id. Detecting that needs a checkpoint you kept off the host: export one with `export_checkpoint`, store it elsewhere, and pass it to verification as trusted; it covers only the history up to its tree size. A trusted key id detects a ledger rebuilt under a different key or with signing off (and a ledger with no checkpoint), not a same-key rewrite or a rollback. Entries after the last checkpoint are not signed. An inclusion proof binds a leaf to a root; a changed stated total is not always detected.
+
+**Scope.** Only broker-connected (actor) mode keeps a ledger; standalone mode has no WAL to commit from and records nothing. Reading the ledger while `procmond` writes it needs byte-range file locks. On platforms without them (for example FreeBSD) `procmond` still writes the ledger, but the read-only handle reports the platform as unsupported and verification is not available there.
+
+**A ledger that refuses or fails.** A ledger that cannot be opened, fails its start-up consistency check or fails to commit never stops collection. The health check and heartbeat of `procmond` report degraded, and the health check names the ledger. A failed or missing signing key yields unsigned checkpoints and a key-failure entry. To recover:
+
+1. Stop `procmond`.
 2. Move the ledger file and its `.key` file aside to a safe location. Never delete them: they are the evidence.
-3. Start procmond. It creates a fresh ledger and a new key.
+3. Start `procmond`. It creates a fresh ledger and a new key.
 
 Keep the moved files; verification of the old ledger still works against them, and the new ledger starts a new key history.
 
-### SQL Injection Prevention
-
-Multiple layers of SQL injection prevention:
-
-1. **AST Validation**: Parse and validate SQL queries \[Implemented — `sqlparser` AST enforced at rule load time; SELECT-only with banned function list\]
-2. **Prepared Statements**: Use parameterized queries [Implemented]
-3. **Sandboxed Execution**: Isolated query execution [Planned]
-4. **Input Sanitization**: Clean and validate all inputs [Implemented]
-
-> [!NOTE]
-> The detection rule execution engine (`detection/mod.rs`) currently uses category-based pattern matching rather than SQL evaluation. Full SQL-based execution against process data is [Planned].
-
-```rust,ignore
-use rusqlite::Connection;
-use sqlparser::ast::Statement;
+### Audit commands
 
-pub struct SafeQueryExecutor {
-    conn: Connection,
-    allowed_tables: HashSet<String>,
-}
+Status: Planned (#426)
 
-impl SafeQueryExecutor {
-    pub fn execute_query(&self, query: &str) -> Result<QueryResult, QueryError> {
-        // Parse and validate SQL
-        let ast = sqlparser::parse(query)?;
-        self.validate_ast(&ast)?;
+`verify`, `prove` and `export_checkpoint` are functions in `daemoneye-lib`. No CLI command calls them yet.
 
-        // Check table permissions
-        self.check_table_access(&ast)?;
+## Alert delivery and credentials
 
-        // Execute with prepared statement
-        let mut stmt = self.conn.prepare(query)?;
-        let rows = stmt.query_map([], |row| {
-            // Safe row processing
-            Ok(ProcessRecord::from_row(row)?)
-        })?;
+Status: Implemented
 
-        Ok(QueryResult::from_rows(rows))
-    }
-}
-```
+Delivery is outbound-only and stored-first ([ADR-0015](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0015-delivery-state-is-independent-of-the-detection-cursor.md)). Configuration never holds a credential: `*_env` fields name environment variables, read when the sink is built. An enabled sink whose variable is missing or empty refuses agent startup. There is no OS keychain integration.
 
-## Security Configuration
+The network sinks live in `daemoneye-sinks`, the only crate that links TLS (rustls, TLS 1.2 or later). Certificate verification cannot be turned off, and plain-text transports need an explicit opt-in. Sink settings and trust rules are in [Alert Delivery](./technical/alert-delivery.md).
 
-### Local IPC
+## Privacy and command-line masking
 
-DaemonEye components communicate over local IPC only — Unix domain sockets on Unix-like systems and named pipes on Windows. There is no inbound network surface and no listening TCP ports; access control is enforced by filesystem ownership and permissions on the socket path, not by network authentication.
+Status: Implemented
 
-```yaml
-ipc:
-  # Unix domain socket path for procmond <-> daemoneye-agent IPC.
-  # Owner-only permissions (0600) restrict access to the service account.
-  socket_path: /run/daemoneye/agent.sock
-  socket_permissions: '0600'
-  # Protobuf frames are length-prefixed and CRC32-validated.
-  framing: crc32
-```
+What is built is narrower than "arguments are masked":
 
-> DaemonEye exposes no inbound network surface. It does not listen on any TCP port, and it requires no TLS, JWT, or RBAC server for component communication. Mutual TLS between host agents and upstream aggregators is a commercial-tier concern, sold separately, not in this repo.
+- On the broker path, before writing its WAL, `procmond` replaces the value after `--password`, `--secret`, `--token`, `--api-key`, `--api_key`, `-p`, `-s`, `-t` and `-k`, in both `flag value` and `flag=value` forms. It also redacts executable paths under sensitive locations such as `.ssh` and `.aws`.
+- Every other argument is kept in full. A secret passed any other way, for example in a URL or an HTTP header, is stored. Standalone mode does not go through this redaction.
+- Local sinks (`stdout`, `file`) receive the full stored alert.
+- Network sinks receive a fixed field list without the command line or user id, unless the sink sets `include_command_line` or `include_user`. The `events.alert.new` topic never carries them.
 
-### Outbound Alert Delivery
+Treat the databases and local alert files as sensitive.
 
-Network use is outbound-only, for delivering alerts to configured sinks.
+## Cryptography
 
-```yaml
-alerting:
-  sinks:
-    - type: stdout
-    - type: syslog
-    - type: file
-      path: /var/log/daemoneye/alerts.log
-    - type: webhook
-      url: https://siem.example.com/ingest
-```
+These are the approved choices. New code uses them.
 
-### Data Protection
+| Purpose             | Approved                             | In use today                        |
+| ------------------- | ------------------------------------ | ----------------------------------- |
+| Audit ledger hash   | BLAKE3                               | Yes                                 |
+| Executable identity | SHA-256, for threat-intelligence use | Yes                                 |
+| Binary change       | ssdeep, not cryptographic            | Yes (`fuzzy-hashes`, on by default) |
+| Signatures          | Ed25519 (`ed25519-dalek`)            | Ledger checkpoints                  |
+| TLS                 | rustls, 1.2 minimum, 1.3 preferred   | Network alert sinks                 |
+| Randomness          | `getrandom`                          | Signing key seed                    |
+| Secrets in memory   | `secrecy`, `zeroize`                 | Sink credentials, signing seed      |
+| AEAD                | ChaCha20-Poly1305, AES-GCM           | No                                  |
+| Key derivation      | HKDF-SHA256, Argon2id                | No                                  |
 
-```yaml
-security:
-  encryption:
-    enable_encryption: true
-    algorithm: AES-256-GCM
-    key_rotation_days: 30
+SHA-1 is not allowed. ssdeep is a similarity signal and is never used as an identity or integrity hash.
 
-  data_protection:
-    enable_field_masking: true
-    masked_fields: [command_line, environment_variables]
-    enable_data_retention: true
-    retention_days: 30
+## Supply chain
 
-  audit:
-    enable_audit_logging: true
-    audit_log_path: /var/log/daemoneye/audit.log
-    log_level: info
-    include_sensitive_data: false
-```
+### Dependency controls
 
-## Security Best Practices
+Status: Implemented
 
-### Deployment Security
+`Cargo.lock` is committed and security-critical dependencies are pinned to exact versions. CI runs `cargo deny check` and `cargo audit`; `deny.toml` bans OpenSSL among other crates. Accepted advisories are listed in [SECURITY.md](https://github.com/EvilBit-Labs/DaemonEye/blob/main/SECURITY.md).
 
-1. **Principle of Least Privilege**:
+### Release provenance and signing
 
-   - Run components with minimal required privileges
-   - Use dedicated users and groups
-   - Drop privileges after initialization
+Status: Planned (#61)
 
-2. **Network Security**:
+SLSA Level 3 provenance and a signed release pipeline, including Cosign signatures, are not built.
 
-   - Use TLS for all network communications
-   - Implement firewall rules
-   - Monitor network traffic
+### Signed offline bundles
 
-3. **Data Protection**:
+Status: Planned (#420)
 
-   - Encrypt sensitive data at rest
-   - Use secure key management
-   - Implement data retention policies
+Ed25519-verified configuration and rule bundles for air-gapped hosts are not built.
 
-4. **Access Control**:
+### Fuzzing and adversarial testing
 
-   - Implement role-based access control
-   - Use strong authentication
-   - Monitor access patterns
+Status: Planned (#62)
 
-### Configuration Security
-
-1. **Secure Defaults**:
-
-   - Disable unnecessary features
-   - Use secure default settings
-   - Require explicit configuration for sensitive features
-
-2. **Secret Management**:
-
-   - Use environment variables for secrets
-   - Implement secret rotation
-   - Never hardcode credentials
-
-3. **Input Validation**:
-
-   - Validate all inputs
-   - Sanitize user data
-   - Use parameterized queries
-
-### Operational Security
-
-1. **Monitoring**:
-
-   - Monitor system health
-   - Track security events
-   - Implement alerting
-
-2. **Logging**:
-
-   - Enable comprehensive logging
-   - Use structured logging
-   - Implement log rotation
-
-3. **Updates**:
-
-   - Keep software updated
-   - Monitor security advisories
-   - Test updates in staging
-
-## Security Considerations
-
-### Threat Detection
-
-DaemonEye can detect various security threats:
-
-1. **Malware Execution**:
-
-   - Suspicious process names
-   - Unusual execution patterns
-   - Code injection attempts
-
-2. **Privilege Escalation**:
-
-   - Unauthorized privilege changes
-   - Setuid/setgid abuse
-   - Capability escalation
-
-3. **Persistence Mechanisms**:
-
-   - Startup modifications
-   - Service installations
-   - Scheduled task creation
-
-4. **Lateral Movement**:
-
-   - Network scanning
-   - Credential theft
-   - Remote execution
-
-### Incident Response
-
-1. **Detection**:
-
-   - Real-time monitoring
-   - Automated alerting
-   - Threat intelligence integration
-
-2. **Analysis**:
-
-   - Forensic data collection
-   - Timeline reconstruction
-   - Root cause analysis
-
-3. **Containment**:
-
-   - Process isolation
-   - Network segmentation
-   - Access restrictions
-
-4. **Recovery**:
-
-   - System restoration
-   - Security hardening
-   - Monitoring enhancement
-
-## Compliance
-
-### Security Standards
-
-DaemonEye helps meet various security standards:
-
-1. **NIST Cybersecurity Framework**:
-
-   - Identify: Asset discovery and classification
-   - Protect: Access control and data protection
-   - Detect: Continuous monitoring and threat detection
-   - Respond: Incident response and automation
-   - Recover: Business continuity and restoration
-
-2. **ISO 27001**:
-
-   - Information security management
-   - Risk assessment and treatment
-   - Security monitoring and incident management
-   - Continuous improvement
-
-3. **SOC 2**:
-
-   - Security controls
-   - Availability monitoring
-   - Processing integrity
-   - Confidentiality protection
-
-### Audit Requirements
-
-1. **Audit Logging**:
-
-   - Comprehensive event logging
-   - BLAKE3 hash-chained, Merkle-tree audit ledger with signed checkpoints and inclusion proofs [Implemented]
-   - Long-term retention
-
-2. **Access Controls**:
-
-   - User authentication
-   - Role-based authorization
-   - Access monitoring
-
-3. **Data Protection**:
-
-   - Encryption at rest and in transit
-   - Data classification
-   - Retention policies
-
-## Security Testing
-
-### Vulnerability Assessment
-
-1. **Static Analysis**:
-
-   - Code review
-   - Dependency scanning
-   - Configuration validation
-
-2. **Dynamic Analysis**:
-
-   - Penetration testing
-   - Fuzzing
-   - Runtime monitoring
-
-3. **Security Scanning**:
-
-   - Container image scanning
-   - Network vulnerability scanning
-   - Application security testing
-
-### Security Validation
-
-1. **Unit Testing**:
-
-   - Security function testing
-   - Input validation testing
-   - Error handling testing
-
-2. **Integration Testing**:
-
-   - Component interaction testing
-   - Security boundary testing
-   - End-to-end security testing
-
-3. **Performance Testing**:
-
-   - Security overhead measurement
-   - Load testing with security features
-   - Stress testing under attack
-
-## Security Updates
-
-### Update Process
-
-1. **Security Advisories**:
-
-   - Monitor security mailing lists
-   - Track CVE databases
-   - Subscribe to vendor notifications
-
-2. **Patch Management**:
-
-   - Test patches in staging
-   - Deploy during maintenance windows
-   - Verify patch effectiveness
-
-3. **Vulnerability Response**:
-
-   - Assess vulnerability impact
-   - Implement temporary mitigations
-   - Deploy permanent fixes
-
-### Security Monitoring
-
-1. **Threat Intelligence**:
-
-   - Subscribe to threat feeds
-   - Monitor security blogs
-   - Participate in security communities
-
-2. **Continuous Monitoring**:
-
-   - Real-time security monitoring
-   - Automated threat detection
-   - Incident response automation
-
-3. **Security Metrics**:
-
-   - Track security KPIs
-   - Monitor compliance metrics
-   - Report security status
-
----
-
-*This security documentation provides comprehensive guidance for securing DaemonEye deployments. For additional security information, consult the specific security guides or contact the security team.*
+Fuzzing is not set up. The rule validator, IPC codec and ledger verification have automated tests.

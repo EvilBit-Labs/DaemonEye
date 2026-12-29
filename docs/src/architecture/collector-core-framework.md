@@ -56,6 +56,16 @@ pub trait EventSource: Send + Sync {
 }
 ```
 
+#### EventSource rules
+
+Status: Implemented
+
+- `name()` is stable and unique within a collector; `register` refuses a duplicate.
+- `start()` must spawn any long-running work and return. The runtime wraps the whole call in `startup_timeout` (10 s), and a call still running then is cancelled.
+- Spawned work watches `shutdown_signal` and exits when it is set. It is the only shutdown mechanism: the runtime does not call `stop()` or `health_check()` on sources today, and does not wait for tasks a source spawns itself.
+- Log a failed collection and carry on rather than ending the loop.
+- `accept_pushdown_task` refuses by default; override it only if the source can evaluate the pushed predicates.
+
 ### Capability System
 
 The `SourceCaps` bitflags enable capability negotiation between components:
@@ -164,13 +174,40 @@ pub struct CollectorConfig {
 }
 ```
 
+### Defaults and Timeouts
+
+Status: Implemented
+
+| Setting                  | Default | Builder                       |
+| ------------------------ | ------- | ----------------------------- |
+| `max_event_sources`      | 16      | `with_max_event_sources`      |
+| `event_buffer_size`      | 1,000   | `with_event_buffer_size`      |
+| `backpressure_threshold` | 800     | `with_backpressure_threshold` |
+| `max_backpressure_wait`  | 500 ms  | `with_max_backpressure_wait`  |
+| `max_batch_size`         | 100     | `with_max_batch_size`         |
+| `batch_timeout`          | 100 ms  | `with_batch_timeout`          |
+| `startup_timeout`        | 10 s    | none                          |
+| `shutdown_timeout`       | 30 s    | `with_shutdown_timeout`       |
+| `health_check_interval`  | 60 s    | `with_health_check_interval`  |
+| `enable_telemetry`       | true    | `with_telemetry`              |
+| `telemetry_interval`     | 30 s    | `with_telemetry_interval`     |
+| `enable_debug_logging`   | false   | `with_debug_logging`          |
+
+`run` validates the configuration first: counts and durations must be non-zero, and `backpressure_threshold` must be below `event_buffer_size`, so a buffer of 800 or less also needs a lower threshold. An event that cannot get a processing permit within `max_backpressure_wait` is dropped. At shutdown the runtime waits up to `shutdown_timeout` for its own tasks, then logs a warning and continues.
+
+### Multi-collector coordination
+
+Status: Implemented
+
+Library code that no DaemonEye binary uses. collector-core also exports `TaskDistributor`, `CapabilityRouter`, `ResultAggregator` and `LoadBalancer` for spreading work across collectors. This `TaskDistributor` is a different type from the one in daemoneye-eventbus.
+
 ## Health Monitoring
 
 ### Health Check System
 
 The framework provides comprehensive health monitoring:
 
-- **Source Health Checks**: Individual event source health monitoring
+- **Source Health Checks**: `EventSource` declares `health_check()`, which the runtime does not call today
 - **System Resource Monitoring**: CPU, memory, and performance tracking
 - **Error Rate Monitoring**: Automatic error rate calculation and alerting
 - **Telemetry Collection**: Performance metrics and operational statistics
@@ -221,6 +258,7 @@ use collector_core::{CollectionEvent, EventSource, ProcessEvent, SourceCaps};
 pub struct ProcessEventSource {
     config: ProcessSourceConfig,
     db_manager: Arc<Mutex<DatabaseManager>>,
+    sampler: ProcessSampler,
 }
 
 #[async_trait]
@@ -238,29 +276,37 @@ impl EventSource for ProcessEventSource {
         tx: mpsc::Sender<CollectionEvent>,
         shutdown_signal: Arc<AtomicBool>,
     ) -> anyhow::Result<()> {
+        // `self.sampler` is a cheaply cloned handle the spawned task can own.
+        let sampler = self.sampler.clone();
         let mut interval = tokio::time::interval(self.config.collection_interval);
 
-        while !shutdown_signal.load(Ordering::Relaxed) {
-            interval.tick().await;
+        tokio::spawn(async move {
+            while !shutdown_signal.load(Ordering::Relaxed) {
+                interval.tick().await;
 
-            // Collect process information
-            let processes = self.collect_processes().await?;
+                let processes = match sampler.collect_processes().await {
+                    Ok(processes) => processes,
+                    Err(error) => {
+                        warn!(%error, "Collection failed");
+                        continue;
+                    }
+                };
 
-            // Send events
-            for process in processes {
-                let event = CollectionEvent::Process(ProcessEvent {
-                    pid: process.pid,
-                    name: process.name,
-                    timestamp: SystemTime::now(),
-                    // ... additional fields
-                });
+                for process in processes {
+                    let event = CollectionEvent::Process(ProcessEvent {
+                        pid: process.pid,
+                        name: process.name,
+                        timestamp: SystemTime::now(),
+                        // ... additional fields
+                    });
 
-                if tx.send(event).await.is_err() {
-                    warn!("Event channel closed, stopping collection");
-                    break;
+                    if tx.send(event).await.is_err() {
+                        warn!("Event channel closed, stopping collection");
+                        return;
+                    }
                 }
             }
-        }
+        });
 
         Ok(())
     }

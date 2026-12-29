@@ -13,40 +13,13 @@ DaemonEye is in pre-1.0 development, so security updates target the latest 0.1.x
 
 ## Security Architecture
 
-DaemonEye is split into three binaries with strict privilege separation, plus three supporting library crates. The full workspace inventory:
+The design, its limits and what is still planned are in [docs/src/security.md](docs/src/security.md). In brief:
 
-- **procmond**: privileged process collector. Runs elevated only as long as it needs to.
-- **daemoneye-agent**: user-space orchestrator for detection and alert delivery.
-- **daemoneye-cli**: read-only operator interface.
-- **daemoneye-lib**: shared library (config, models, storage, detection, crypto). No direct privileges of its own.
-- **collector-core**: collector SDK consumed by procmond (`EventSource` trait, runtime, capability negotiation, IPC contracts). Runs in the calling process; no privileges of its own.
-- **daemoneye-eventbus**: embedded pub/sub + RPC broker hosted inside daemoneye-agent for local cross-process collector coordination. Local-only transport (Unix domain sockets on Linux/macOS, named pipes on Windows); no inbound network listeners.
-
-### Security Principles
-
-- **Least privilege**: Components run with the minimum permissions they need. procmond is the only component that ever runs elevated, and it drops privileges after collection setup.
-- **Privilege separation**: procmond writes only to the audit ledger; daemoneye-agent reads the audit ledger and reads/writes the event store; daemoneye-cli is read-only.
-- **Validated IPC**: Inter-process messages use protobuf with CRC32 framing checks. There are no inbound network listeners; alert delivery is outbound-only.
-- **Audit trail**: Events are recorded in a BLAKE3 hash-chained ledger. Entries are committed to an RFC 6962 Merkle tree with Ed25519-signed checkpoints and offline inclusion proofs. This is local evidence of alteration; Commercial tiers extend this foundation, are sold separately and are not in this repo.
-
-## Security Features
-
-### Core Security Controls
-
-- **Memory safety**: Built in Rust with `unsafe_code = "forbid"` at the workspace level.
-- **Input validation**: External inputs (CLI args, config files, IPC messages, SQL rules) are validated at boundaries and rejected with actionable errors.
-- **SQL injection prevention**: AST validation via sqlparser at rule load time [Implemented]. Execution-time enforcement of the SELECT-only/whitelist policy is [Planned]; the current engine uses category-based pattern matching.
-- **Credential handling**: Secrets come from environment variables or the OS keychain. Nothing is hardcoded.
-- **Attack surface**: No inbound network listeners. Alert delivery is outbound-only.
-- **Audit trail**: BLAKE3 hash-chained, Merkle-tree audit ledger with signed checkpoints and inclusion proofs [Implemented, broker-connected mode only; standalone mode keeps no ledger]. Someone with root who holds the signing key can rewrite the whole ledger consistently, keeping the same key id. Only a checkpoint kept off the host detects that, and only for the history it covers; a trusted key id detects only a different key or signing turned off. Entries after the last checkpoint are not signed.
-
-### Planned Hardening (Community Tier)
-
-- **Code signing**: SLSA Level 3 provenance and Cosign signatures on releases. [Planned]
-- **Sandboxed execution**: read-only database connections for the detection engine. [Planned]
-- **Query whitelist**: SELECT-only with an approved-function list. [Implemented at rule load time; not yet enforced at execution time]
-
-> Fleet-level transport security (mTLS between host agents and upstream aggregators) is provided by commercial tiers, sold separately, not in this repo.
+- DaemonEye is three binaries (`procmond`, `daemoneye-agent`, `daemoneye-cli`) and four library crates (`daemoneye-lib`, `collector-core`, `daemoneye-eventbus`, `daemoneye-sinks`).
+- Privilege dropping is not built: `procmond` only detects its privileges, and the agent's drop is a stub.
+- No component listens on a network port. Alert delivery is outbound-only.
+- Detection rules are restricted SQL, validated when loaded and executed with only the allowed functions.
+- The `procmond` audit ledger is local evidence of alteration, not proof of integrity.
 
 ## Reporting a Vulnerability
 
@@ -86,8 +59,8 @@ If we decline, we will explain why and point you to a more appropriate reporting
 
 ### For Operators
 
-- Run with the minimum privileges DaemonEye needs. procmond will request elevated privileges at startup if it has to and drop them after collection setup.
-- Review the audit ledger periodically; tampering is detectable through the BLAKE3 chain.
+- Run with the minimum privileges DaemonEye needs. No component requests or drops privileges itself, so each runs with what you start it with.
+- Protect the audit ledger and its key file. See the [ledger's limits](docs/src/security.md#audit-ledger); there is no operator command to verify it yet.
 - Keep DaemonEye updated. Advisories are published in the channels listed below.
 
 ### For Developers

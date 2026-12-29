@@ -28,7 +28,7 @@ tags:
 
 ## Context
 
-During the END-297 PR #178 review, `procmond`'s startup code introduced a shared `EventBusConnector` behind `Arc<tokio::sync::RwLock<EventBusConnector>>` and added an opt-in control-message subscription call path. The initial implementation acquired the read guard and then awaited on `bus_guard.subscribe_with_control(...)` — the guard was live across the `.await` point, which the workspace rule `clippy::await_holding_lock = "deny"` correctly flagged.
+During the PR #178 review, `procmond`'s startup code introduced a shared `EventBusConnector` behind `Arc<tokio::sync::RwLock<EventBusConnector>>` and added an opt-in control-message subscription call path. The initial implementation acquired the read guard and then awaited on `bus_guard.subscribe_with_control(...)` — the guard was live across the `.await` point, which the workspace rule `clippy::await_holding_lock = "deny"` correctly flagged.
 
 The pattern below is the canonical project-wide fix for this class of problem. It applies anywhere a resource lives inside a `tokio::sync::Mutex` or `RwLock` and callers need to issue async calls on it.
 
@@ -224,4 +224,4 @@ if let Some(client_arc) = self.client.take() {
 ## Related
 
 - [rust-security-batch-cleanup-patterns-2026-04-04.md](rust-security-batch-cleanup-patterns-2026-04-04.md) — companion best-practices doc covering `Arc<AtomicU64>` (over `Mutex<u64>` for counters), `Arc<BusEvent>` zero-copy fan-out, crossbeam idle-loop blocking, Unix socket permissions, and UTF-8-safe truncation in the same eventbus/IPC domain. This doc is orthogonal — that one is about replacing locks with cheaper primitives; this one is about living well when a lock is genuinely needed.
-- PR #178 on `EvilBit-Labs/DaemonEye`, commit `2eb4ba4` — the concrete instance that motivated this doc (END-297 closure pass).
+- PR #178 on `EvilBit-Labs/DaemonEye`, commit `2eb4ba4` — the concrete instance that motivated this doc (closure pass).

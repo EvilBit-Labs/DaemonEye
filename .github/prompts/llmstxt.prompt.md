@@ -9,15 +9,14 @@ tools: [githubRepo, createFile, editFiles, search, runCommands, runTasks, usages
 
 > SCOPE LIMITATION (IMPORTANT – READ FIRST)
 >
-> When executing this prompt you MUST restrict all repository content analysis exclusively to the already-provided attachments for `#file:../../spec/` `#file:../../docs` (including their subpaths such as `docs/src/` and `spec/*.md`), and the root `AGENTS.md` file. Treat those attachments as complete and authoritative for the purpose of updating `llms.txt`.
+> When executing this prompt you MUST restrict all repository content analysis exclusively to the already-provided attachments for `#file:../../docs` (including its subpaths such as `docs/src/`), and the root `AGENTS.md` file. Treat those attachments as complete and authoritative for the purpose of updating `llms.txt`.
 >
-> DO NOT attempt to read, open, or re-scan any other project files (e.g. `AGENTS.md`, `.kiro/steering/development.md`, other `.github/` instructions, source code, lockfiles, coverage reports) even if tools are available. Avoid recursive or repeated attempts to fetch additional instruction files. If a step below would normally "scan the repo", interpret it narrowly: only enumerate Markdown files inside the provided `docs` and `spec` attachment trees plus top-level root Markdown files that are already known (you may assume `README.md`, `LICENSE`, `SECURITY.md` exist without re-reading them unless their content is required for a description — which it is not).
+> DO NOT attempt to read, open, or re-scan any other project files (e.g. other `.github/` instructions, source code, lockfiles, coverage reports) even if tools are available. Avoid recursive or repeated attempts to fetch additional instruction files. If a step below would normally "scan the repo", interpret it narrowly: only enumerate Markdown files inside the provided `docs` and `spec` attachment trees plus top-level root Markdown files that are already known (you may assume `README.md`, `LICENSE`, `SECURITY.md` exist without re-reading them unless their content is required for a description — which it is not).
 >
 > If a tool invocation would cause broader traversal, SKIP it and proceed using the attachment lists. This prevents infinite loops and unnecessary I/O. The change detection algorithm should operate purely on:
 >
 > 1. Root-level Markdown files (assumed: `README.md`, `SECURITY.md`, `LICENSE`, and you MAY read `AGENTS.md` for authoritative project rules)
-> 2. `spec/*.md`
-> 3. `docs/src/**/*.md`
+> 2. `docs/src/**/*.md`
 >
 > Ignore generated HTML in `docs/book/` and any non-Markdown assets. Treat them as excluded artifacts automatically. Do not add them to `llms.txt`.
 
@@ -30,7 +29,7 @@ Update the existing `llms.txt` file in the root of the repository to reflect cha
 Perform these steps in order; do not skip validation:
 
 1. Read existing `/llms.txt` (if missing, treat as new file creation).
-2. Enumerate repo docs: top-level `*.md`, `docs/**`, `spec/**`, component crate `README` / key `Cargo.toml` metadata, security & contribution files.
+2. Enumerate repo docs: top-level `*.md`, `docs/**`, component crate `README` / key `Cargo.toml` metadata, security & contribution files.
 3. Detect additions / removals vs current file (simple set diff on relative paths referenced).
 4. Classify candidate files using Inclusion Heuristics (see below).
 5. Draft updated sections preserving required structure (H1, optional blockquote, H2 category lists).
@@ -68,7 +67,7 @@ Before updating the `llms.txt` file, you must complete a thorough analysis:
 ### Step 3: Content Discovery and Change Detection
 
 - Identify new README files and their locations
-- Find new documentation files (`.md` files in `/docs/`, `/spec/`, etc.)
+- Find new documentation files (`.md` files in `/docs/`, etc.)
 - Locate new specification files and their purposes
 - Discover new configuration files and their relevance
 - Find new example files and code samples
@@ -186,7 +185,7 @@ When finalizing, produce ONLY the complete desired contents of `/llms.txt` (no e
 ## Change Detection Algorithm (Deterministic)
 
 1. Parse existing file, extract referenced relative paths.
-2. Glob for candidate docs: `*.md` in root, `docs/**/*.md`, `spec/**/*.md`, crate root docs (`*/README.md`), security & community files (LICENSE, SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT\* if present), config guides.
+2. Glob for candidate docs: `*.md` in root, `docs/**/*.md`, crate root docs (`*/README.md`), security & community files (LICENSE, SECURITY.md, CONTRIBUTING.md, CODE_OF_CONDUCT\* if present), config guides.
 3. Build two sets: CURRENT_REFERENCED, CANDIDATES.
 4. NEW = CANDIDATES − CURRENT_REFERENCED filtered through heuristics.
 5. STALE = CURRENT_REFERENCED − CANDIDATES (verify truly removed vs renamed via simple name match search).
@@ -228,10 +227,10 @@ Minimal (small repo): 1 H1, 1 blockquote, 1 Documentation section with 3–6 ite
 Run prior to output:
 
 1. Structure: Single H1, ordered sections, no empty lists.
-2. Links: All referenced relative paths exist (limit scope to root *.md, spec/*.md, docs/src/\*\*/\*.md).
+2. Links: All referenced relative paths exist (limit scope to root \*.md, docs/src/\*\*/\*.md).
 3. No duplicates: A file appears in exactly one section.
 4. Descriptions: \<=140 chars, concise, no trailing period unless multi-sentence.
-5. Coverage: Include `README.md`, `AGENTS.md`, key `spec/*.md`, core `docs/src/*.md` (architecture, security, deployment).
+5. Coverage: Include `README.md`, `AGENTS.md`, core `docs/src/*.md` (architecture, security, deployment).
 6. Exclusions: Omit generated `docs/book/**`, binaries, coverage, `target/`, lockfiles.
 7. Ordering: Deterministic (alphabetical or intentional logical grouping documented in comments if used).
 8. Delta sanity: NEW and STALE sets evaluated under constrained scope.
@@ -344,8 +343,6 @@ Example structure for `llms.txt`:
 
 ## Specifications
 
-- [Technical Specification](spec/technical-spec.md): Detailed technical requirements and constraints
-- [API Specification](spec/api-spec.md): Interface definitions and data contracts
 
 ## Examples
 
@@ -387,4 +384,3 @@ The updated `llms.txt` file should:
 - Use stable naming: Convert file names to Title Case (minus extensions) unless a proper noun/acronym (e.g., "API", "IPC").
 - For Rust workspace crates, generally include only root `README.md` or high-level `lib.rs` doc if it acts as specification (otherwise omit code internals).
 - Security-critical docs (SECURITY.md, threat models) ALWAYS included unless empty.
-- If both `docs/` and `spec/` contain overlapping material, prefer placing normative protocol details under Specifications, conceptual overviews under Documentation.

@@ -1,5 +1,7 @@
 # ADR: Migrate IPC Transport to Interprocess Crate
 
+> **Historical record.** This decision record was moved from the retired `spec/` tree. Its phase plan and feature-flag text are obsolete. Current IPC behavior is documented in [IPC](../src/technical/ipc.md).
+
 **Status**: Accepted (Phase 1 implemented; Phase 2 evaluation pending) **Date**: 2025-09-18 **Authors**: UncleSp1d3r
 
 ## Summary
@@ -101,7 +103,6 @@ Frame format (little-endian):
 1. **True cross-platform**: Single API for Unix and Windows
 2. **Additional transports**: Shared memory, better named pipe support
 3. **Community support**: Active maintenance and security updates
-4. **Feature expansion**: Easier to add enterprise features (mTLS, etc.)
 
 ## Risks and Mitigations
 
@@ -238,8 +239,8 @@ Frame format (little-endian):
 
 - [Interprocess crate documentation](https://docs.rs/interprocess/)
 - [Tokio networking guide](https://tokio.rs/tokio/tutorial/streams)
-- [DaemonEye IPC requirements](../.kiro/specs/daemoneye-core-monitoring/requirements.md)
-- [Current IPC implementation](../procmond/src/ipc)
+- DaemonEye IPC requirements
+- Current IPC implementation
 
 ---
 

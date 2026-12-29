@@ -122,7 +122,7 @@ impl IngestRecord {
     }
 }
 
-/// Group-commit and channel tunables (defaults follow the §11.7.7 playbook).
+/// Group-commit and channel tunables (see `docs/src/technical/core-monitoring.md`, "Tunables").
 #[derive(Debug, Clone)]
 pub struct IngestConfig {
     /// Bounded channel capacity (backpressure point).

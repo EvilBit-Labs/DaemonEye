@@ -1,73 +1,45 @@
 # DaemonEye
 
-> Security-focused, privilege-separated process monitoring system with SQL-driven detection, tamper-evident audit logging, and cross-platform support built in Rust
+> Security-focused, privilege-separated process monitoring in Rust: a privileged collector, a detection agent that runs restricted-SQL rules, and an operator CLI. Open-source Community tier; pre-1.0.
 
-DaemonEye implements a three-component architecture (procmond, daemoneye-agent, daemoneye-cli) with strict privilege separation. This index provides AI assistants with normative specifications, development guidelines, and operational patterns. Start with Documentation for orientation, then Specifications for requirements, and Configuration for implementation guidance.
+Design lives in the book under `docs/src/`. Planned work lives in GitHub issues under epic #64. Each page marks what is implemented, planned or not built.
 
-## Documentation
+## Start here
 
-- [AGENTS](AGENTS.md): AI assistant rules, development workflows, and precedence hierarchy
-- [README](README.md): Project overview, architecture, and quick start guide
-- [SECURITY](SECURITY.md): Security policy, vulnerability reporting, and disclosure process
+- [README](README.md): What the project is, current status, build and run
+- [AGENTS](AGENTS.md): Rules for working in the repository and where everything is
+- [Introduction](docs/src/introduction.md): Product, use case and status
+- [Getting Started](docs/src/getting-started.md): Build from source, run the binaries, configuration
+- [Concepts](CONCEPTS.md): Domain vocabulary
 
-## Specifications
+## Design
 
-- [Architecture](docs/src/architecture/system-architecture.md): Core system architecture, data flows, and component responsibilities
-- [Collector-Core Framework](docs/src/architecture/collector-core-framework.md): Collector-core architecture and implementation patterns
-- [Core Monitoring](docs/src/technical/core-monitoring.md): Process collection, enumeration, and monitoring implementation
-- [Development Guidelines](.kiro/steering/development.md): Development workflows, commands, and coding conventions
-- [EventBus Architecture](docs/src/technical/eventbus-architecture.md): Topic hierarchy, correlation metadata, and pub/sub patterns
-- [Feature Tiers](docs/src/architecture/feature-tiers.md): Feature differentiation across Free/Business/Enterprise tiers
-- [IPC Implementation](docs/src/technical/ipc-implementation.md): IPC protocol details, transport layer, and message framing
-- [Performance Standards](.kiro/steering/performance.md): Performance targets, resource management, and optimization requirements
-- [Product](.kiro/steering/product.md): Product features, value propositions, and tier definitions
-- [Query Pipeline](docs/src/technical/query-pipeline.md): SQL-to-IPC translation, dialect restrictions, and execution model
-- [RPC EventBus Architecture](docs/src/technical/rpc-eventbus-architecture.md): RPC patterns, multi-collector coordination, and lifecycle management
-- [Security Standards](.kiro/steering/security.md): Security guidelines, cryptographic standards, and threat model
-- [SQL Detection Architecture](spec/daemon_eye_spec_sql_to_ipc_detection_architecture.md): SQL rule translation, virtual schema, and detection flow
-- [Structure](.kiro/steering/structure.md): Workspace organization, component structure, and architectural boundaries
-- [Tech Stack](.kiro/steering/tech.md): Technology stack decisions, dependencies, and enforced requirements
-- [Testing Standards](.kiro/steering/testing.md): Testing strategy, quality gates, and coverage requirements
+- [Requirements](docs/src/requirements.md): Numbered requirements R1 to R24 with status
+- [Operator Workflows](docs/src/operator-workflows.md): Planned operator CLI journeys
+- [Architecture](docs/src/architecture.md): Crates, privilege boundaries, data flow, stores
+- [Collector-Core Framework](docs/src/architecture/collector-core-framework.md): Collector SDK
+- [Core Monitoring](docs/src/technical/core-monitoring.md): Collection, hashing, event store design
+- [Alert Delivery](docs/src/technical/alert-delivery.md): Sinks, retry, circuit breaker, dead-letter queue
+- [EventBus Architecture](docs/src/technical/eventbus-architecture.md): Topics, RPC, broker
+- [IPC](docs/src/technical/ipc.md): Transports, framing, protobuf message families
+- [macOS Process Collector](docs/src/technical/macos-process-collector.md): What the macOS collector does and its limits
+- [Query Pipeline](docs/src/technical/query-pipeline.md): How a rule is planned and executed
+- [SQL Dialect Reference](docs/src/technical/sql-dialect-reference.md): The rule language and what loads today
+- [Future Detection Design](docs/src/technical/future-detection-design.md): Post-v1.0 designs, not built
+- [Security Design](docs/src/security.md): Threat model, privileges, rule safety, audit ledger, cryptography
 
-## Configuration
+## Rules and process
 
-- [Configuration](docs/src/deployment/configuration.md): Configuration parameters, hierarchy, and environment variables
-- [Docker](docs/src/deployment/docker.md): Container deployment, optimization, and security
-- [Installation](docs/src/deployment/installation.md): Installation procedures for all supported platforms
-- [Kubernetes](docs/src/deployment/kubernetes.md): Kubernetes deployment patterns and DaemonSet configuration
+- [Coding Standards](CODING_STANDARDS.md): Defect classes code must avoid
+- [Review Policy](REVIEW.md): What review checks and what it does not flag
+- [Gotchas](GOTCHAS.md): Traps in CI, pre-commit, toolchain and lints
+- [Testing](docs/src/testing.md): Test layout, runner, CI, coverage
+- [Contributing](docs/src/contributing.md): Setup, commits, pull requests, checklists
+- [Security Policy](SECURITY.md): Vulnerability reporting
+- [AI Usage Policy](AI_POLICY.md): Disclosure rules for AI-assisted contributions
 
-## Examples
+## Records
 
-- [Collector-Core](collector-core/README.md): Reusable collection infrastructure with EventSource trait and unified event model
-- [DaemonEye EventBus](daemoneye-eventbus/README.md): Cross-platform IPC event bus with topic-based pub/sub and correlation tracking
-
-## Optional
-
-- [ADR IPC Interprocess](spec/adr-ipc-interprocess.md): Architecture decision record for IPC transport migration
-- [Async Patterns](.cursor/rules/rust/async-patterns.mdc): Rust async/await patterns and tokio usage guidelines
-- [Business Tier](docs/src/technical/business-tier.md): Business tier features and capabilities
-- [Cargo.toml Standards](.cursor/rules/rust/cargo-toml.mdc): Cargo.toml configuration and dependency management
-- [CLI Design](.cursor/rules/deployment/cli-design.mdc): CLI design principles and clap patterns
-- [Collector-Core Standards](.cursor/rules/rust/collector-core.mdc): Collector-core implementation rules and EventSource patterns
-- [Configuration Management](.cursor/rules/rust/configuration-management.mdc): Hierarchical configuration and validation patterns
-- [Container Security](.cursor/rules/docker/container-security.mdc): Docker container security best practices
-- [Contributing](docs/src/contributing.md): Contribution guidelines and development process
-- [Database Operations](.cursor/rules/rust/database-operations.mdc): Database patterns with redb and transaction handling
-- [Database Standards](.cursor/rules/deployment/database-standards.mdc): Database design, schema, and access patterns
-- [Documentation Standards](.cursor/rules/project/documentation-standards.mdc): Documentation writing and rustdoc standards
-- [Enterprise Tier](docs/src/technical/enterprise-tier.md): Enterprise tier features and kernel-level monitoring
-- [Error Handling](.cursor/rules/rust/error-handling.mdc): Error handling with thiserror and anyhow
-- [Getting Started](docs/src/getting-started.md): Quick start guide and initial setup
-- [IPC Communication](.cursor/rules/rust/ipc-communication.mdc): IPC patterns with interprocess and protobuf
-- [Justfile Standards](.cursor/rules/project/justfile-standards.mdc): Justfile task runner patterns and DRY principles
-- [Linting Rules](.cursor/rules/rust/linting-rules.mdc): Clippy and rustfmt configuration
-- [macOS Process Collector](docs/src/technical/macos-process-collector.md): macOS-specific process collection implementation
-- [Operator Guide](docs/src/user-guides/operator-guide.md): Operational procedures and troubleshooting
-- [Performance Optimization](.cursor/rules/rust/performance-optimization.mdc): Rust performance optimization techniques
-- [Product Strategy](spec/product_strategy.md): Product roadmap and strategic direction
-- [Rust Standards](.cursor/rules/rust/rust-standards.mdc): Rust coding standards and idioms
-- [Security Design Overview](docs/src/technical/security_design_overview.md): Security architecture and design principles
-- [Security Standards Rules](.cursor/rules/security/security-standards.mdc): Security implementation patterns and cryptography
-- [SQL Dialect Reference](docs/src/technical/sql-dialect-reference.md): Supported SQL syntax and limitations
-- [Testing Standards Rules](.cursor/rules/testing/testing-standards.mdc): Testing implementation with insta and criterion
-- [Windows Process Collector](docs/src/technical/windows-process-collector.md): Windows-specific process collection implementation
+- [Architecture Decision Records](docs/adr/README.md): Accepted decisions, ADR-0008 onward
+- [Solutions](docs/solutions/): Past problems and how they were solved
+- [Release Process](docs/release-process.md): How releases are cut

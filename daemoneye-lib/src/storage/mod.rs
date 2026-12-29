@@ -238,7 +238,7 @@ impl EventStore {
     /// Default retention window: 7 days, in milliseconds.
     const DEFAULT_RETENTION_MS: u64 = 604_800_000;
 
-    /// Default MRC rebuild window: 30 minutes, in milliseconds (§11.7.7).
+    /// Default MRC rebuild window: 30 minutes, in milliseconds.
     const DEFAULT_MRC_WINDOW_MS: u64 = 1_800_000;
 
     /// Create (or open) the event store at `path` with the default page cache.

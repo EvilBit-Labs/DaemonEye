@@ -4,7 +4,7 @@
 
 DaemonEye implements a sophisticated **SQL-to-IPC Translation** pipeline that allows operators to write complex SQL detection rules while maintaining strict security boundaries and optimal performance. This document explains how the query pipeline works and the limitations of the supported SQL dialect.
 
-> **Canonical sources.** This page is an operator-facing overview. The authoritative pipeline specification lives in [`spec/daemon_eye_spec_sql_to_ipc_detection_architecture.md`](https://github.com/EvilBit-Labs/daemoneye/blob/main/spec/daemon_eye_spec_sql_to_ipc_detection_architecture.md) and the detection-engine (SQL-to-IPC, ADR-0006) section of [`.kiro/specs/daemoneye-core-monitoring/design.md`](https://github.com/EvilBit-Labs/daemoneye/blob/main/.kiro/specs/daemoneye-core-monitoring/design.md).
+> This page is an operator-facing overview. The language decision is [ADR-0018](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0018-detection-rules-are-written-in-restricted-sql.md); the table layout is in [Event Store](core-monitoring.md#event-store).
 
 ## Query Pipeline Architecture
 
@@ -41,7 +41,7 @@ flowchart LR
 1. **Process Collection**: procmond executes the protobuf tasks to collect process data and the agent stores it in the redb event store.
 2. **Per-cycle evaluation window**: each detection cycle evaluates a rule against the rows that cycle's window covers, the half-open interval `(after_ms, through_ms]` of `collection_time` between the previous cycle's high-water mark and this one's (ADR-0014). Consecutive windows tile the timeline, so a row is evaluated by one cycle and a match is not re-alerted on the next while `collection_time` is monotonic; a row stamped at or before the mark (a clock step-back) widens the next window down to it, and the rows in that overlap are evaluated again rather than never. Evaluation is at least once, never zero times. A window normally falls inside one hourly bucket, and detection reads buckets one at a time (ADR-0008). The mark of the last cycle whose alerts were stored is persisted (`detection_cursor`), so a restart resumes its first window there rather than skipping rows committed before the crash; a store with no mark starts from zero, so rows committed before a first mark are reached too. A cycle whose alerts were not all stored records no mark and is covered again by the next window. A cycle that collected nothing still evaluates the rows stored up to the current time, so catching up needs no new collection.
 3. **SQL Execution**: the **derived standard SQL** (produced by Phase 1 lowering, never the original custom dialect) runs through an Apache DataFusion `SessionContext` whose catalog is populated by redb-backed `TableProvider` implementations (ADR-0006). The providers push filters and projections into redb scans and report them as `Inexact`, so DataFusion always re-checks every row (ADR-0013).
-4. **Completeness**: every evaluation and every alert carries a completeness marker, `Complete` or `Degraded` with the reasons (a failed collection or heartbeat, ingest shedding, a sequence gap, a resource limit, the match cap, an execution error). A `Degraded` evaluation with zero matches means the rule could not be fully evaluated, not that nothing matched.
+4. **Completeness**: every evaluation and every alert carries a completeness marker, `Complete` or `Degraded` with the reasons (a failed collection or heartbeat, a failed ingest commit, a sequence gap, a resource limit, the match cap, an execution error). A `Degraded` evaluation with zero matches means the rule could not be fully evaluated, not that nothing matched.
 5. **Match cap**: a rule raises at most `detection.max_matches_per_rule` alerts per cycle (default 1,000). The executor stops one match past the cap, keeps the first `cap`, and marks the evaluation `Degraded` with the cap as the reason.
 6. **Alert Generation**: results trigger alert generation and delivery.
 
@@ -77,7 +77,7 @@ Two findings stay open.
 
 ## Supported SQL Dialect
 
-A rule is one `SELECT` over one table with a `WHERE` of comparisons, `AND`/`OR`/`NOT`, `LIKE`, `IN`, `BETWEEN`, `IS NULL` and exactly seven functions: `hex`, `instr`, `length`, `like`, `match`, `regexp`, `unhex`. Everything else, named or not, is refused when the rule is loaded, and the rejection names the construct. Aggregates, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `DISTINCT`, `JOIN`, CTEs, set operations and casts are all refused; so is function-like syntax such as `SUBSTR` and `TRIM` that parses to its own grammar rule rather than a function call.
+A rule is one `SELECT` over one table with a `WHERE` of comparisons, `AND`/`OR`/`NOT`, `LIKE`, `IN`, `BETWEEN`, `IS NULL` and exactly seven functions: `hex`, `instr`, `length`, `like`, `match`, `regexp`, `unhex`. Everything else, named or not, is refused when the rule is loaded, and the rejection names the construct. One exception: a subquery within the depth limit is refused by the planner, and while no collector has registered a schema the rule loads and waits deferred instead of failing. Aggregates, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `DISTINCT`, `JOIN`, CTEs, subqueries, set operations and casts are all refused; so is function-like syntax such as `SUBSTR` and `TRIM` that parses to its own grammar rule rather than a function call.
 
 The full gate list, the reasons, the column table and worked patterns are in the [SQL Dialect Reference](sql-dialect-reference.md).
 
@@ -93,12 +93,12 @@ WHERE name = 'bash' AND command_line LIKE '%nc -l%';
 
 ## Process Data Schema
 
-> **Illustrative simplification.** The single flat `processes` table below is a teaching aid for the available columns, not the literal storage layout. DaemonEye actually exposes a **namespaced virtual schema** to the DataFusion session — `processes.*` today (procmond), with `network.*` and `filesystem.*` arriving alongside future collectors. Logical table names map 1:1 onto physical redb event tables (e.g. `processes.events`). The authoritative virtual-schema and redb-layout model is specified in [`spec/daemon_eye_spec_sql_to_ipc_detection_architecture.md`](https://github.com/EvilBit-Labs/daemoneye/blob/main/spec/daemon_eye_spec_sql_to_ipc_detection_architecture.md) and the detection-engine section of [`.kiro/specs/daemoneye-core-monitoring/design.md`](https://github.com/EvilBit-Labs/daemoneye/blob/main/.kiro/specs/daemoneye-core-monitoring/design.md).
+> **Illustrative simplification.** The DDL below lists the columns a rule may name; it is not the storage layout. Rules read one logical table, `processes`, which the executor serves from the per-bucket event tables described in [Event Store](core-monitoring.md#event-store).
 
-The `processes` namespace contains comprehensive process information:
+The `processes` table:
 
 ```sql
--- Core process information (illustrative; see virtual-schema model above)
+-- Core process information (illustrative)
 CREATE TABLE processes (
     pid INTEGER NOT NULL,         -- unsigned
     ppid INTEGER,                 -- unsigned
@@ -190,7 +190,7 @@ WHERE executable_path LIKE '/tmp/%'
 ## Performance Considerations
 
 - **Pushdown and indexes**: a `column op literal` predicate the collector advertises is pushed down; function calls and negations are residuals the agent evaluates over the rows the pushed half admitted. Equality and range predicates on `pid` and `name` are served by per-bucket posting lists; a `LIKE` on `command_line` reads every row in the window. Lead with an indexable predicate.
-- **Windows**: each cycle evaluates only the rows stored since the previous cycle's high-water mark ([ADR-0014](../../adr/0014-a-cycle-evaluates-its-own-window.md)); a rule never rescans retention.
+- **Windows**: each cycle evaluates only the rows stored since the previous cycle's high-water mark ([ADR-0014](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0014-a-cycle-evaluates-its-own-window.md)); a rule never rescans retention.
 - **Bounds**: the executor's memory pool, batch size, partition count and match cap are the `detection.*` fields in [Sizing the executor](#sizing-the-executor); a rule that trips `max_matches_per_rule` is truncated and its alert marked partial.
 - **Latency guard**: a measured pattern execution over `detection.pattern_latency_threshold_ms` disables the rule until an operator reloads it.
 

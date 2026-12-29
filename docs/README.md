@@ -1,124 +1,39 @@
 # DaemonEye Documentation
 
-This directory contains the comprehensive documentation for DaemonEye, built using [mdbook](https://rust-lang.github.io/mdBook/).
+This directory is the source of truth for DaemonEye's design. Work is tracked in [GitHub issues](https://github.com/EvilBit-Labs/DaemonEye/issues), under [epic #64](https://github.com/EvilBit-Labs/DaemonEye/issues/64), not in documents.
 
-## Structure
+## Layout
 
-The documentation is organized into the following sections:
+| Path           | Contents                                                           |
+| -------------- | ------------------------------------------------------------------ |
+| `src/`         | The book and the design. `src/SUMMARY.md` is its table of contents |
+| `adr/`         | Architecture decision records; see [the index](./adr/README.md)    |
+| `decisions/`   | Dated records of measurements and decisions                        |
+| `solutions/`   | Dated records of solved problems                                   |
+| `explainers/`  | Dated explanations of single concepts                              |
+| `archive/`     | Dated, superseded material                                         |
+| `plans/`       | Local working plans, not tracked in git                            |
+| `brainstorms/` | Local working notes, not tracked in git                            |
 
-- **Introduction**: Overview and getting started
-- **Project Overview**: Detailed project information and value propositions
-- **Architecture**: System architecture and design principles
-- **Technical**: Technical specifications and implementation details
-- **Security**: Security considerations and best practices
-- **Testing**: Testing strategies and guidelines
-- **Contributing**: Contribution guidelines and development setup
+Dated records describe the project when they were written and are not kept current. Pages in `src/` are kept current and say for each feature whether it is built or planned.
 
-User Guides, API Reference, and Deployment documentation will be published with the v1.0.0 release.
-
-## Building the Documentation
-
-### Prerequisites
-
-Install mdbook:
+## Building the book
 
 ```bash
-cargo install mdbook
+mise install                    # mdbook and most preprocessors
+mise exec -- cargo install mdbook-yml-header  # not in mise.toml
+mise exec -- mdbook build docs  # output in docs/book/
+mise exec -- mdbook serve docs  # local preview
 ```
 
-### Build Commands
+The [Deploy Documentation workflow](../.github/workflows/docs.yml) builds the book with the Rust API docs under `api/`, and publishes to GitHub Pages from `main`.
 
-```bash
-# Build the documentation
-mdbook build
+`book.toml` sets `create-missing = true`, so a build creates an empty file for any `SUMMARY.md` entry whose page does not exist.
 
-# Serve the documentation locally
-mdbook serve
+## Adding a page
 
-# Serve on a specific port
-mdbook serve --port 3000
+1. Add the file under `src/`.
+2. Add it to `src/SUMMARY.md`.
+3. Use Mermaid for diagrams and relative links between pages.
 
-# Watch for changes and rebuild
-mdbook watch
-```
-
-### Output
-
-The built documentation will be available in the `book/` directory and can be served by any web server.
-
-## Development
-
-### Adding New Content
-
-1. Add new markdown files to the `src/` directory
-2. Update `src/SUMMARY.md` to include the new content
-3. Build and test the documentation
-
-### Configuration
-
-The documentation is configured via `book.toml`. Key settings:
-
-- **Theme**: Navy theme with dark mode support
-- **Git Integration**: Links to GitHub repository
-- **Folding**: Enable section folding
-- **Build Directory**: `book/` directory
-
-### Preprocessors
-
-The documentation uses several mdbook preprocessors:
-
-- **mermaid**: For diagrams and flowcharts
-- **toc**: For table of contents generation
-- **open-on-gh**: For GitHub integration
-- **tabs**: For tabbed content
-- **yml-header**: For YAML front matter
-
-## Content Guidelines
-
-### Writing Style
-
-- Use clear, concise language
-- Include code examples where appropriate
-- Follow markdown best practices
-- Use consistent formatting
-
-### Code Examples
-
-- Use syntax highlighting for code blocks
-- Include complete, runnable examples
-- Test all code examples
-- Use appropriate language tags
-
-### Images and Diagrams
-
-- Use Mermaid for diagrams when possible
-- Optimize images for web display
-- Include alt text for accessibility
-- Use relative paths for local images
-
-## Deployment
-
-### GitHub Pages
-
-The documentation can be deployed to GitHub Pages:
-
-1. Enable GitHub Pages in repository settings
-2. Set source to GitHub Actions
-3. Use the provided GitHub Actions workflow
-
-### Other Platforms
-
-The built documentation can be deployed to any static hosting platform:
-
-- **Netlify**: Drag and drop the `book/` directory
-- **Vercel**: Connect the repository and set build command
-- **AWS S3**: Upload the `book/` directory contents
-- **Azure Static Web Apps**: Deploy the `book/` directory
-
-## Contributing
-
-See the [Contributing Guide](../CONTRIBUTING.md) for information on contributing to the documentation.
-
-## License
-
-The documentation is licensed under the same terms as the DaemonEye project.
+See the [Contributing guide](./src/contributing.md) for the rest of the contribution process.
