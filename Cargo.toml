@@ -167,6 +167,8 @@ rustls = { version = "=0.23.46", default-features = false, features = [
     "std",
     "tls12",
 ] }
+# Exact-pinned: reads the process identity for the root refusal. See AGENTS.md "Dependency Security".
+rustix = { version = "=1.1.6", default-features = false, features = ["process", "std"] }
 # Exact-pinned: OS trust-store verifier for rustls, offline-safe (no root download).
 # See AGENTS.md "Dependency Security".
 rustls-platform-verifier = "=0.7.1"
@@ -203,6 +205,8 @@ tokio = { version = "=1.54.1", features = [
     "fs",
     "signal",
 ] }
+# Exact-pinned: Windows elevation check behind the root refusal. See AGENTS.md "Dependency Security".
+token-privilege = { version = "=0.1.2", default-features = false }
 # Exact-pinned: async TLS over TCP for the syslog sink's RFC 5425 transport.
 # See AGENTS.md "Dependency Security".
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }

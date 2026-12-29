@@ -1098,6 +1098,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "thiserror",
+ "token-privilege",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -1181,6 +1182,7 @@ dependencies = [
  "redb",
  "regex",
  "rs_merkle",
+ "rustix",
  "secrecy",
  "serde",
  "serde_json",
@@ -1191,6 +1193,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "thiserror",
+ "token-privilege",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
  "tracing",
@@ -4569,6 +4572,16 @@ checksum = "be4d6b5f19ff7664e8c98d03e2139cb510db9b0a60b55f8e8709b689d939b6bc"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "token-privilege"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdbefcfd385499ab56615fc992bb10184a38a55d55ccc1eae2254a2bfe0185d4"
+dependencies = [
+ "thiserror",
+ "windows",
 ]
 
 [[package]]

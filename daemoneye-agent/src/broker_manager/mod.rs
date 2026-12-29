@@ -14,7 +14,7 @@
 //! ```
 //!
 //! - **Loading**: Agent starting, broker initializing, spawning collectors
-//! - **Ready**: All collectors registered and reported "ready"; caller should drop privileges
+//! - **Ready**: All collectors registered and reported "ready"
 //! - **`SteadyState`**: Normal operation, collectors monitoring (broadcasts "begin monitoring")
 
 mod health;

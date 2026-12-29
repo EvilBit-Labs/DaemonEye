@@ -62,5 +62,9 @@ tempfile   = { workspace = true }
 # `no-env-filter` so a test sees the library's own log lines, not only this crate's.
 tracing-test = { workspace = true, features = ["no-env-filter"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+# The CLI tests ask independently whether they run elevated.
+token-privilege = { workspace = true }
+
 [lints]
 workspace = true

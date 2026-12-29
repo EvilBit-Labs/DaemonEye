@@ -23,6 +23,8 @@ pub mod detection_bounds;
 pub mod integrity;
 pub mod ipc;
 pub mod models;
+/// Refusal to run with root or elevated authority.
+pub mod privilege_check;
 pub mod proto;
 /// Agent-side hash-chained record of rule-load and registration rejections.
 pub mod rejection_log;

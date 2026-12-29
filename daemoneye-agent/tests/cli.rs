@@ -4,6 +4,19 @@ use insta::assert_snapshot;
 use std::process::Command;
 use tempfile::TempDir;
 
+/// Whether this test process is root or elevated. Asked of the OS, not of the check under test.
+fn runs_privileged() -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        TempDir::new().unwrap().path().metadata().unwrap().uid() == 0
+    }
+    #[cfg(windows)]
+    {
+        token_privilege::is_elevated().unwrap()
+    }
+}
+
 #[test]
 fn prints_expected_greeting() -> Result<(), Box<dyn std::error::Error>> {
     let temp_dir = TempDir::new()?;
@@ -93,6 +106,11 @@ fn accepts_log_level() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn handles_missing_database_gracefully() -> Result<(), Box<dyn std::error::Error>> {
+    // A privileged run is refused before it reaches the database.
+    if runs_privileged() {
+        return Ok(());
+    }
+
     let temp_dir = TempDir::new()?;
     let db_path = temp_dir.path().join("nonexistent").join("test.db");
 
@@ -131,5 +149,33 @@ fn handles_missing_database_gracefully() -> Result<(), Box<dyn std::error::Error
     }, {
         assert_snapshot!("daemoneye-agent_missing_database", stderr.as_ref());
     });
+    Ok(())
+}
+
+#[test]
+fn refuses_privileged_startup() -> Result<(), Box<dyn std::error::Error>> {
+    // Does real work only when the tests themselves run as root or elevated.
+    if !runs_privileged() {
+        return Ok(());
+    }
+    let temp_dir = TempDir::new()?;
+    let output = assert_cmd::Command::new(assert_cmd::cargo::cargo_bin!("daemoneye-agent"))
+        .arg("--database")
+        .arg(temp_dir.path().join("test.db"))
+        .env_remove("DAEMONEYE_AGENT_TEST_MODE")
+        // An accepted startup would run until killed.
+        .timeout(std::time::Duration::from_secs(60))
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("non-root account"), "stderr: {stderr}");
+    let check = if cfg!(windows) {
+        "the process is elevated"
+    } else {
+        "the real user is root"
+    };
+    assert!(stderr.contains(check), "stderr: {stderr}");
+    assert_eq!(std::fs::read_dir(temp_dir.path())?.count(), 0);
     Ok(())
 }

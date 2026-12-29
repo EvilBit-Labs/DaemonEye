@@ -11,7 +11,7 @@ use daemoneye_agent::detection_cycle::{
 use daemoneye_lib::detection::execution::completeness::IngestSnapshot;
 use daemoneye_lib::detection::execution::executor::RuleExecutor;
 use daemoneye_lib::storage::ingest::{self, IngestConfig};
-use daemoneye_lib::{alerting, config, detection_bounds, telemetry};
+use daemoneye_lib::{alerting, config, detection_bounds, privilege_check, telemetry};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use tracing::{debug, error, info, warn};
@@ -66,6 +66,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         };
         return Ok(());
     }
+
+    // Before anything touches disk or network.
+    privilege_check::check_current_process()
+        .map_err(|e| format!("daemoneye-agent must run as a dedicated non-root account: {e}"))?;
 
     // Load configuration
     let config_loader = config::ConfigLoader::new("daemoneye-agent");
@@ -208,13 +212,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
             let ready_state = broker_manager.agent_state().await;
             info!(agent_state = %ready_state, "Agent is now Ready");
-
-            // Drop privileges (stub - not yet implemented)
-            if let Err(e) = broker_manager.drop_privileges().await {
-                error!(error = %e, "Failed to drop privileges");
-                // Continue anyway - privilege dropping failure is not fatal
-                warn!("Continuing with elevated privileges");
-            }
 
             // Transition to SteadyState (this broadcasts "begin monitoring" internally)
             if let Err(e) = broker_manager.transition_to_steady_state().await {

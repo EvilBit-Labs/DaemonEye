@@ -529,16 +529,6 @@ async fn test_get_startup_timeout() {
 }
 
 #[tokio::test]
-async fn test_drop_privileges_stub() {
-    let config = BrokerConfig::default();
-    let manager = BrokerManager::new(config);
-
-    // The stub should succeed without doing anything
-    let result = manager.drop_privileges().await;
-    assert!(result.is_ok());
-}
-
-#[tokio::test]
 async fn test_broadcast_begin_monitoring_errors_when_broker_unavailable() {
     let config = BrokerConfig::default();
     let manager = BrokerManager::new(config);

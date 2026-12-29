@@ -295,17 +295,14 @@ async fn test_full_loading_state_lifecycle() -> anyhow::Result<()> {
     manager.transition_to_ready().await?;
     assert!(matches!(manager.agent_state().await, AgentState::Ready));
 
-    // 5. Drop privileges (stub)
-    manager.drop_privileges().await?;
-
-    // 6. Transition to SteadyState (broadcasts "begin monitoring" internally)
+    // 5. Transition to SteadyState (broadcasts "begin monitoring" internally)
     manager.transition_to_steady_state().await?;
     assert!(matches!(
         manager.agent_state().await,
         AgentState::SteadyState
     ));
 
-    // 7. Transition to ShuttingDown for graceful shutdown
+    // 6. Transition to ShuttingDown for graceful shutdown
     manager.transition_to_shutting_down().await;
     assert!(matches!(
         manager.agent_state().await,

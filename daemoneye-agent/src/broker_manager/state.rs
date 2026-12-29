@@ -8,7 +8,7 @@ use std::collections::HashSet;
 /// - Loading → Ready → `SteadyState`
 ///
 /// This ensures coordinated startup where all collectors are ready before
-/// the agent drops privileges and enters normal operation.
+/// the agent enters normal operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 #[allow(dead_code)] // Variants constructed by state machine methods, used in Task #15
@@ -18,7 +18,6 @@ pub enum AgentState {
     Loading,
 
     /// All collectors have registered and reported "ready".
-    /// The caller should drop privileges (if configured) before transitioning to `SteadyState`.
     Ready,
 
     /// Normal operation. Collectors are actively monitoring.
