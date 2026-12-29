@@ -6,7 +6,7 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 
 ### Relationships
 
-The agent reaches a collector over the **Eventbus** (the live single-host path, used by procmond) or, for SDK collectors, over the **Interprocess transport**. The operator CLI also uses the Interprocess transport to talk to the agent — it is a client of the agent, not a collector endpoint. Before sending **Detection tasks** to a collector, the agent performs **Capability negotiation** to learn which monitoring domains that collector supports.
+The agent reaches a collector over the **Eventbus** (the live single-host path, used by procmond) or, for SDK collectors, over the **Interprocess transport**. The operator CLI is designed to talk to the agent over the Interprocess transport — as a client of the agent, not a collector endpoint; that client is planned (#91), not built. Before sending **Detection tasks** to a collector, the agent performs **Capability negotiation** to learn which monitoring domains that collector supports.
 
 ### Collector
 
@@ -32,7 +32,7 @@ A unit of collection work the agent sends to a collector, naming a monitoring do
 
 ### Event store
 
-The agent-managed redb database of collected telemetry — `processes.events` and its sibling tables (scans, detection rules, alerts, alert deliveries). The agent is the single writer; the operator CLI and the detection engine read it. Distinct from the procmond-owned audit ledger, which is write-only forensic provenance, not queryable telemetry.
+The agent-managed redb database of collected telemetry — `processes.events` and its sibling tables (scans, detection rules, alerts, alert deliveries). The agent is the single writer and the detection engine reads it; the operator CLI reaches it only through the agent over IPC and never opens it. Distinct from the procmond-owned audit ledger, which is write-only forensic provenance, not queryable telemetry.
 
 ### Audit ledger
 
@@ -48,7 +48,7 @@ An in-memory cache of the parent relation (`pid → {ppid, parent_name, start_ti
 
 ### Schema-version rebuild
 
-The recovery path when the event store's `schema_version` tag does not match the running binary. The old partitions are exported as a signed bundle and dropped, the store reinitializes at the new version, and available procmond WAL is replayed — with an explicit gap record for whatever the WAL could not restore. Deliberately not an in-place migration.
+The recovery path when the event store's `schema_version` tag does not match the running binary. The old partitions are exported as a signed bundle and dropped, the store reinitializes at the new version, with an explicit gap record. Deliberately not an in-place migration. The shared library implements the export and rebuild, but no binary runs it yet (the agent refuses to start on a mismatch), and replaying procmond's WAL to narrow the gap is not built.
 
 ### Drop gate
 
@@ -70,7 +70,7 @@ The per-operation check that a collector's evaluation of a pushdown operation ma
 
 ### Unhealthy rule
 
-A rule the agent has stopped trusting to run correctly. The usual cause is a collector re-registering with a descriptor that dropped a table or column the rule references, but a pushdown task expiring without renewal and a regex pattern exceeding its latency threshold both mark a rule unhealthy too. The rule is surfaced to the operator through daemoneye-cli rather than being silently dropped or left to match nothing.
+A rule the agent has stopped trusting to run correctly. The usual cause is a collector re-registering with a descriptor that dropped a table or column the rule references, but a pushdown task expiring without renewal and a regex pattern exceeding its latency threshold both mark a rule unhealthy too. The rule is marked rather than being silently dropped or left to match nothing; showing it to the operator through daemoneye-cli is planned (#91).
 
 The cause decides how the rule recovers. A dropped reference or an expired task is answered by the catalog, so a later registration that actually revalidates the rule — a first registration, or one whose change touches the rule's tables — re-validates and re-plans it on its own; an identical re-registration produces no change and re-heals nothing. A latency breach is not answered by the catalog at all: nothing about the schema speaks to how long a pattern takes to run, so that verdict survives re-validation, re-planning, and re-enabling, and only reloading the rule clears it. A latency-breached rule is also disabled, which the other two causes leave untouched.
 
