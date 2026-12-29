@@ -25,10 +25,8 @@ homepage = "https://evilbitlabs.io/DaemonEye"
 edition = "2024"
 readme = "README.md"
 exclude = [
-    "/spec",
     "/docs",
     ".",
-    "/.kiro",
     "/.cursor",
     "/.vscode",
     "/.github",

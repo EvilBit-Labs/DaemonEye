@@ -248,4 +248,4 @@ Status: Not built (post-v1.0)
 
 ---
 
-The full original text is in the git history of `spec/daemon_eye_spec_sql_to_ipc_detection_architecture.md`, present at commit `e71e89c`.
+The full original text, the SQL-to-IPC detection architecture specification, is in the git history at commit `e71e89c`.
