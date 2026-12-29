@@ -118,7 +118,7 @@ DaemonEye implements a **three-component security architecture** with strict pri
 | ------------------- | --------------------------- | ------------- | ------------------- | ---------------------------- |
 | **procmond**        | Elevated (drops after init) | None          | Write-only (audit)  | Privileged process collector |
 | **daemoneye-agent** | Minimal                     | Outbound-only | Read/write (events) | Detection orchestrator       |
-| **daemoneye-cli**   | Minimal                     | None          | Read-only           | Operator CLI                 |
+| **daemoneye-cli**   | Minimal                     | None          | None (agent IPC)    | Operator CLI                 |
 | **daemoneye-lib**   | N/A                         | N/A           | N/A                 | Shared library               |
 | **collector-core**  | N/A                         | N/A           | N/A                 | Collector SDK                |
 
@@ -130,7 +130,8 @@ flowchart LR
         P[procmond] -->|IPC protobuf| A[daemoneye-agent]
         A -->|reads/writes| DB1[(Event Store)]
         P -->|writes| DB2[(Audit Ledger)]
-        C[daemoneye-cli] -->|reads| DB1 & DB2
+        C[daemoneye-cli] -->|IPC protobuf| A
+        A -->|reads| DB2
     end
     A -->|outbound alerts| EXT[(Alert Sinks)]
     A -.->|optional upstream| UP[External tiers]
@@ -399,14 +400,14 @@ cargo bench --baseline previous                        # Regression
 
 ### redb Tables
 
-| Table            | Access                   | Component |
-| ---------------- | ------------------------ | --------- |
-| processes        | R/W                      | agent     |
-| scans            | R/W                      | agent     |
-| detection_rules  | R/W                      | agent     |
-| alerts           | R/W                      | agent     |
-| alert_deliveries | R/W                      | agent     |
-| audit_ledger     | W (procmond), R (others) | procmond  |
+| Table            | Access                  | Component |
+| ---------------- | ----------------------- | --------- |
+| processes        | R/W                     | agent     |
+| scans            | R/W                     | agent     |
+| detection_rules  | R/W                     | agent     |
+| alerts           | R/W                     | agent     |
+| alert_deliveries | R/W                     | agent     |
+| audit_ledger     | W (procmond), R (agent) | procmond  |
 
 ### Core Data Types
 
