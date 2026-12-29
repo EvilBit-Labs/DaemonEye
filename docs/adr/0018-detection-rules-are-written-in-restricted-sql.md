@@ -4,7 +4,7 @@
 
 ## Context
 
-A design review asked whether rules should stay in a modified SQL or move to a purpose-built DSL or to TypeScript. Rule load is the security decision point: the validator admits a single `SELECT`, seven allowlisted functions and bounded subquery depth, and refuses any rule the planner cannot lower (ADR-0009). The planner derives collector pushdown tasks from the rule's predicates, and the derived SQL runs in DataFusion (ADR-0006).
+A design review asked whether rules should stay in a modified SQL or move to a purpose-built DSL or to TypeScript. Rule load is the security decision point: the validator admits a single `SELECT`, seven allowlisted functions and no subqueries, and refuses any rule the planner cannot lower (ADR-0009). The planner derives collector pushdown tasks from the rule's predicates, and the derived SQL runs in DataFusion (ADR-0006).
 
 The dialect extensions `AUTO JOIN` and `WHEN` are deferred past v1.0, so the v1.0 language is a subset of standard SQL, not a modified one.
 
