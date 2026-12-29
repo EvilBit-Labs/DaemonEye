@@ -22,7 +22,7 @@ Detection rules are a restricted SQL `SELECT`, run by Apache DataFusion over an 
 
 ## Status
 
-DaemonEye is pre-1.0 and has no published releases or packages. Today procmond collects process data, and the agent stores it, evaluates the rules already in its store and delivers alerts, but there is no supported way for an operator to add rules or query results: `daemoneye-cli` only prints database statistics. What remains for v1.0 is tracked in [epic #64](https://github.com/EvilBit-Labs/DaemonEye/issues/64).
+DaemonEye is pre-1.0 and has no published releases or packages. The pieces exist separately: procmond collects process data, and the agent has an event store, a rule engine and alert delivery. They do not yet work end to end. The agent's collection request to procmond is not answered ([#431](https://github.com/EvilBit-Labs/DaemonEye/issues/431)), and there is no supported way for an operator to add rules or query results: `daemoneye-cli` only prints database statistics. What remains for v1.0 is tracked in [epic #64](https://github.com/EvilBit-Labs/DaemonEye/issues/64).
 
 ## Build and run
 
@@ -52,7 +52,7 @@ Settings are applied in this order, later entries overriding earlier ones:
 1. Built-in defaults
 2. System file: `/etc/daemoneye/config.toml` (`%PROGRAMDATA%\DaemonEye\config.toml` on Windows)
 3. User file: `daemoneye/config.toml` in the platform configuration directory (`~/.config` on Linux)
-4. Environment variables prefixed `PROCMOND_`, `DAEMONEYE_AGENT_` or `DAEMONEYE_CLI_`, with `__` between nested keys (for example `PROCMOND_APP__SCAN_INTERVAL_MS=15000`)
+4. Environment variables prefixed `PROCMOND_`, `DAEMONEYE_AGENT_` or `DAEMONEYE_CLI_`, with `__` between nested keys
 
 Command-line flags apply on top, per binary.
 

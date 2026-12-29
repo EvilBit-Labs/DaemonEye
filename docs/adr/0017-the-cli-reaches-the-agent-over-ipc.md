@@ -26,7 +26,7 @@ redb 5 lets one process write a file while other processes open it read-only, bu
 
 - **Pros**: `audit verify` works without a running agent, which suits offline forensics
 - **Cons**: two access models in one tool; operator accounts need read access to the ledger file
-- **Why not**: the agent already opens the ledger read-only and is to serve verify, prove and export-checkpoint; one model is simpler to secure and to test
+- **Why not**: the ledger reader already supports a read-only open beside procmond's writer, so the agent can serve verify, prove and export-checkpoint (it does not open the ledger yet); one model is simpler to secure and to test
 
 ## Consequences
 
