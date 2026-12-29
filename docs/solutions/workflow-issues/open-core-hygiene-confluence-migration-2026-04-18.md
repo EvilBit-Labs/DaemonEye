@@ -43,7 +43,7 @@ Use grep for known paid-tier vocabulary, internal hyperlinks, ticket IDs, and st
 grep -r -n "Business Tier\|Enterprise Tier\|Security Center\|Proxy Node\|mTLS\|STIX\|TAXII\|federation" docs/ spec/ AGENTS.md
 
 # Internal wiki hyperlinks
-grep -r -n "evilbitlabs.atlassian.net" .
+grep -r -n "your-instance.atlassian.net" .
 
 # Jira/ticket IDs
 grep -r -n -E "END-[0-9]+|ENDI-[0-9]+" --include="*.md"
