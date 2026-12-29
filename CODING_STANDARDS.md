@@ -4,6 +4,10 @@ Rules that code in this repository follows. Each one names a defect class that h
 
 The `[workspace.lints]` table in [Cargo.toml](Cargo.toml) already rejects unsafe code, panics, `unwrap` and `expect` outside tests, unchecked indexing and string slicing, unchecked arithmetic, `as` casts, stray `print` and `dbg` calls, discarded `must_use` results and wildcard enum arms. None of those is repeated here.
 
+## Component boundaries
+
+- **Each component keeps its privileges.** A change must not widen what a component may reach. procmond opens no network connection, only writes the audit ledger, and exposes no shared code: anything reusable belongs in `daemoneye-lib` or `collector-core`. The CLI never opens a database and reaches data only through the agent. The agent makes outbound connections only. The event bus is local IPC only. TLS is linked by `daemoneye-sinks` and no other crate.
+
 ## Guards and input
 
 - **A guard covers every way in.** A validator or guard must reject every entry path and every equivalent spelling of what it forbids: nested and subquery references, function-call forms, reversed operands, negated and range forms, and public SDK entry points. Audit a guard against every reader of the state it protects. See [a-guard-must-be-audited-against-every-reader-of-the-state-it-writes](docs/solutions/security-issues/a-guard-must-be-audited-against-every-reader-of-the-state-it-writes.md).
@@ -19,7 +23,7 @@ The `[workspace.lints]` table in [Cargo.toml](Cargo.toml) already rejects unsafe
 ## Concurrency and resources
 
 - **Check and act together.** A check and the action that depends on it are atomic, or the check is repeated after the lock is reacquired.
-- **No async guard across an await.** Do not hold a Tokio lock guard across an `.await` unless serializing that section is the intent, and say so in a comment when it is. The `await_holding_lock` lint catches only guards that are not async-aware, so this case reaches review. Owned by AGENTS.md, "Safe Concurrency"; restated here because code review reads this file.
+- **No async guard across an await.** Do not hold a Tokio lock guard across an `.await` unless serializing that section is the intent, and say so in a comment when it is. The `await_holding_lock` lint catches only guards that are not async-aware, so this case reaches review.
 - **One deadline per wait.** A wait or long evaluation has one overall deadline. A timeout that restarts on every message, or no timeout, is not a bound.
 - **Bound by what is open.** Work and storage are bounded by open or pending items, not by retained history, most of all under a write lock. A new path respects the caps that already exist. See [unmeasurable-memory-ceilings-are-not-bounds](docs/solutions/best-practices/unmeasurable-memory-ceilings-are-not-bounds.md).
 
