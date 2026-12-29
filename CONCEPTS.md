@@ -12,6 +12,18 @@ The agent reaches a collector over the **Eventbus** (the single-host path design
 
 A process that gathers host telemetry (process, network, filesystem, performance) and answers the agent's tasks. The privileged built-in collector is procmond; the SDK lets others be built. A collector advertises its supported monitoring domains through Capability negotiation, and the agent routes Detection tasks only to collectors that support them.
 
+### Watchdog
+
+The root process that starts the agent under a non-root account and each **Collector** as root from a root-owned launch list, and restarts them when they exit. The only message it accepts is a request to restart a collector already on that list. Planned, not built (#193).
+
+### Launch list
+
+The root-owned file that fixes, for the agent and each **Collector**, the binary, arguments, environment and account the **Watchdog** starts it with. Nothing outside the list is launched. Planned, not built (#193).
+
+### Launch secret
+
+A random value the **Watchdog** issues to a **Collector** at each launch, in a file only root can read, and also tells the agent. The broker admits a collector on Unix only when it is root and presents the current secret for its name. Planned, not built (#193).
+
 ### Capability negotiation
 
 The exchange in which the agent learns a collector's supported monitoring domains before dispatching work. The agent caches the negotiated view and refreshes it on reconnection or health change; a shortfall between a task's required domain and the collector's advertised domains is a degraded-coverage condition, surfaced rather than silently dropped.
