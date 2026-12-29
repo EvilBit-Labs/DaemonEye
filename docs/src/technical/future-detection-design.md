@@ -136,7 +136,7 @@ WHERE pe.imports LIKE '%CreateRemoteThread%';
 **Open questions.**
 
 - Detection evaluates a fixed window per cycle ([ADR-0014](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0014-a-cycle-evaluates-its-own-window.md)). Does a rule wait for a requested result, or match in a later cycle? What happens to late results?
-- What stops cascades and feedback loops from requesting analysis without end? The design names rate limits and no depth limit.
+- What stops cascades and feedback loops from requesting analysis without end? Requirement R24.3 sets the bound (a maximum cascade depth, default 5, plus cycle detection); the mechanism that enforces it is not designed. See [requirements](../requirements.md).
 - Requests deepen observation only. How is it verified that an on-demand collector leaves no host-visible artifact?
 - Analysis of a process that has already exited returns nothing. Is that a miss or an error?
 
