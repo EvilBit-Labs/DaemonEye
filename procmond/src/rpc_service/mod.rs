@@ -284,17 +284,17 @@ impl RpcServiceHandler {
             }
         };
 
-        // If validate_only, just return success without applying
-        if config_request.validate_only {
+        let validate_only = config_request.validate_only;
+        // Validates the keys and values, so a validate-only request fails as an apply would.
+        let new_config = Self::build_config_from_changes(config_request)?;
+
+        if validate_only {
             info!(
                 request_id = %request.request_id,
                 "Config validation only - no changes applied"
             );
             return Ok(Some(RpcPayload::Empty));
         }
-
-        // Build new configuration from changes (validates inputs)
-        let new_config = Self::build_config_from_changes(config_request)?;
 
         let timeout = self.calculate_timeout(request);
 
