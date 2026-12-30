@@ -577,23 +577,29 @@ async fn test_config_update_rejects_unknown_keys() {
         serde_json::json!(45),
     );
 
-    let config_req = ConfigUpdateRequest {
-        collector_id: "procmond".to_string(),
-        config_changes: changes,
-        validate_only: false,
-        rollback_on_failure: true,
-    };
+    for validate_only in [false, true] {
+        let config_req = ConfigUpdateRequest {
+            collector_id: "procmond".to_string(),
+            config_changes: changes.clone(),
+            validate_only,
+            rollback_on_failure: true,
+        };
 
-    let request = create_rpc_request(
-        "config-unknown",
-        CollectorOperation::UpdateConfig,
-        RpcPayload::ConfigUpdate(config_req),
-    );
+        let request = create_rpc_request(
+            "config-unknown",
+            CollectorOperation::UpdateConfig,
+            RpcPayload::ConfigUpdate(config_req),
+        );
 
-    let response = handler.handle_request(request).await;
+        let response = handler.handle_request(request).await;
 
-    assert_eq!(response.status, RpcStatus::Error);
-    assert!(rx.try_recv().is_err(), "no config may reach the actor");
+        assert_eq!(
+            response.status,
+            RpcStatus::Error,
+            "validate_only={validate_only}"
+        );
+        assert!(rx.try_recv().is_err(), "no config may reach the actor");
+    }
 }
 
 // ============================================================================
