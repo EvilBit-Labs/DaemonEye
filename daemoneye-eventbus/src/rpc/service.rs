@@ -47,7 +47,7 @@ impl CollectorRpcService {
         process_manager: Arc<CollectorProcessManager>,
     ) -> Self {
         // Create default providers backed by internal managers
-        let config_dir = std::path::PathBuf::from("/var/lib/daemoneye/configs");
+        let config_dir = std::path::PathBuf::from("/var/lib/daemoneye/agent/configs");
         let config_manager = Arc::new(ConfigManager::new(config_dir));
         let health_provider = Arc::new(DefaultHealthProvider {
             process_manager: Arc::clone(&process_manager),
@@ -364,7 +364,7 @@ impl CollectorRpcService {
             );
         }
 
-        // The request never sets the program, its arguments, environment or directory.
+        // The request picks a configured binary by type; it supplies no path, argument, environment or directory.
         let collector_config = CollectorConfig {
             binary_path: self
                 .process_manager
@@ -731,10 +731,6 @@ impl CollectorRpcService {
                 response_data.insert(
                     "changed_fields".to_owned(),
                     serde_json::json!(update.changed_fields),
-                );
-                response_data.insert(
-                    "restarted".to_owned(),
-                    serde_json::json!(update.restart_performed),
                 );
                 response_data.insert(
                     "timestamp".to_owned(),

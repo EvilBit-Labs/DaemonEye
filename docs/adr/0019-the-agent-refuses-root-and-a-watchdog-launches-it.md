@@ -50,4 +50,4 @@ The goal is that a compromised agent, or hostile input that reaches it, cannot b
 
 ### Risks
 
-- The watchdog is new root code. Mitigation: it links neither the broker nor any parser, takes one fixed-format message from the agent, and its launch list is read once from a root-owned file.
+- The watchdog is new root code. Mitigation: it is to link neither the broker nor any parser, take one fixed-format message from the agent, and read its launch list once from a root-owned file.

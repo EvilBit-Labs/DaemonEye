@@ -90,43 +90,15 @@ async fn launch(dir: &Path, request: CollectorLifecycleRequest) -> Observed {
 }
 
 #[tokio::test]
-async fn a_start_request_cannot_set_an_environment_variable() {
+async fn a_started_collector_gets_no_argument_environment_or_directory_from_the_request() {
     let dir = tempfile::tempdir().unwrap();
-    let mut request = CollectorLifecycleRequest::start("probe", None);
-    request.environment = Some(HashMap::from([(
-        "LAUNCH_PROBE".to_owned(),
-        "injected".to_owned(),
-    )]));
 
-    assert_eq!(launch(dir.path(), request).await.env_probe, "unset");
-}
-
-#[tokio::test]
-async fn a_start_request_cannot_set_the_working_directory() {
-    let dir = tempfile::tempdir().unwrap();
-    let elsewhere = tempfile::tempdir().unwrap();
-    let mut request = CollectorLifecycleRequest::start("probe", None);
-    request.working_directory = Some(elsewhere.path().to_string_lossy().into_owned());
+    let observed = launch(dir.path(), CollectorLifecycleRequest::start("probe")).await;
 
     let inherited = std::env::current_dir().unwrap().canonicalize().unwrap();
-    assert_eq!(
-        launch(dir.path(), request).await.working_dir,
-        inherited.to_string_lossy()
-    );
-}
-
-#[tokio::test]
-async fn a_start_request_cannot_add_arguments() {
-    let dir = tempfile::tempdir().unwrap();
-    let request = CollectorLifecycleRequest::start(
-        "probe",
-        Some(HashMap::from([(
-            "audit-ledger".to_owned(),
-            serde_json::json!("/tmp/injected"),
-        )])),
-    );
-
-    assert_eq!(launch(dir.path(), request).await.args, "args:");
+    assert_eq!(observed.env_probe, "unset");
+    assert_eq!(observed.working_dir, inherited.to_string_lossy());
+    assert_eq!(observed.args, "args:");
 }
 
 #[tokio::test]
@@ -189,12 +161,19 @@ async fn a_collector_id_that_leaves_the_config_directory_writes_nothing() {
     let manager = ConfigManager::new(config_dir);
     let changes = HashMap::from([("max_restarts".to_owned(), serde_json::json!(9))]);
 
-    let error = manager
-        .update_config("../escape", changes, false, false)
-        .await
-        .expect_err("an id with a path in it");
+    let absolute = root.path().join("escape").to_string_lossy().into_owned();
 
-    assert!(error.to_string().contains("plain file name"), "{error}");
-    assert!(manager.delete_config("../escape").await.is_err());
-    assert_eq!(std::fs::read_to_string(&outside).unwrap(), on_disk);
+    for id in ["../escape", absolute.as_str(), "sub/escape", "..", "."] {
+        let error = manager
+            .update_config(id, changes.clone(), false, false)
+            .await
+            .expect_err("an id that is not a plain file name");
+
+        assert!(
+            error.to_string().contains("plain file name"),
+            "{id}: {error}"
+        );
+        assert!(manager.delete_config(id).await.is_err(), "{id}");
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), on_disk, "{id}");
+    }
 }

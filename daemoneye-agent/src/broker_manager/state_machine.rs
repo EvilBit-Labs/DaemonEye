@@ -273,19 +273,18 @@ impl BrokerManager {
             // Check if we've timed out
             let elapsed = start.elapsed();
             if elapsed >= timeout {
-                let pending = self.pending_collectors().await;
-                // An error, so a default log level shows which collectors are not monitoring.
-                error!(
-                    timeout_secs = timeout.as_secs(),
-                    pending_collectors = ?pending,
-                    "Startup timeout expired; continuing without these collectors"
-                );
-
                 // One missing collector must not take the agent down.
-                self.readiness_tracker
+                let dropped = self
+                    .readiness_tracker
                     .write()
                     .await
                     .stop_expecting_pending();
+                // An error, so a default log level shows which collectors are not monitoring.
+                error!(
+                    timeout_secs = timeout.as_secs(),
+                    collectors = ?dropped,
+                    "Startup timeout expired; continuing without these collectors"
+                );
 
                 return Ok(false);
             }

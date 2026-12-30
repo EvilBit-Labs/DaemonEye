@@ -165,3 +165,35 @@ async fn test_health_check_recovers_from_unhealthy() {
 
     manager.shutdown().await.expect("broker shuts down");
 }
+
+#[tokio::test]
+async fn a_collector_that_misses_the_startup_timeout_makes_health_unhealthy_until_it_registers() {
+    use crate::collector_config::{CollectorEntry, CollectorsConfig};
+
+    let (manager, _dir) = started_manager().await;
+    manager
+        .set_collectors_config(CollectorsConfig {
+            collectors: vec![
+                CollectorEntry::new("on-time", "type-a", "/usr/bin/collector1"),
+                CollectorEntry::new("late", "type-b", "/usr/bin/collector2"),
+            ],
+        })
+        .await;
+    manager.mark_collector_ready("on-time").await;
+
+    let all_ready = manager
+        .wait_for_collectors_ready(Duration::ZERO, Duration::from_millis(1))
+        .await
+        .expect("the wait itself succeeds");
+
+    assert!(!all_ready);
+    assert_eq!(
+        manager.health_check().await,
+        BrokerHealth::Unhealthy("collectors not monitoring: late".to_owned())
+    );
+
+    manager.mark_collector_ready("late").await;
+
+    assert_eq!(manager.health_check().await, BrokerHealth::Healthy);
+    assert!(manager.all_collectors_ready().await);
+}

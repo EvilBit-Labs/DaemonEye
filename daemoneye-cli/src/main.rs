@@ -30,7 +30,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Parse command line arguments
     let cli = Cli::parse();
 
-    // Root would follow a link the agent's account planted in its own directory.
+    // Root would follow a link the agent's account planted in its own directory. Unix only: an
+    // elevated Windows shell is the ordinary way an administrator runs this tool.
     #[cfg(unix)]
     privilege_check::check_current_process()
         .map_err(|e| format!("daemoneye-cli must run as the agent's account, not root: {e}"))?;

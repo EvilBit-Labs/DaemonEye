@@ -573,8 +573,11 @@ impl RpcServiceHandler {
                         )?;
                     }
                 }
+                // Reporting success for a key that was not applied would hide the refusal.
                 _ => {
-                    warn!(key = %key, "Unknown configuration key, ignoring");
+                    return Err(RpcServiceError::InvalidRequest(format!(
+                        "unknown configuration key: {key}"
+                    )));
                 }
             }
         }

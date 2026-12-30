@@ -276,7 +276,6 @@ impl ConfigProvider for DefaultConfigProvider {
             return Ok(ConfigUpdateResult {
                 version: snapshot.version,
                 changed_fields: Vec::new(),
-                restart_performed: false,
                 timestamp: SystemTime::now(),
             });
         }
@@ -322,7 +321,6 @@ impl ConfigProvider for DefaultConfigProvider {
         Ok(ConfigUpdateResult {
             version: snapshot.version,
             changed_fields,
-            restart_performed: false,
             timestamp: SystemTime::now(),
         })
     }

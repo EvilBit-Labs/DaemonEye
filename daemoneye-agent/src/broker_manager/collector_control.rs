@@ -21,7 +21,7 @@ use tracing::info;
 
 // The signatures match the launching platforms, and the binary calls none of these on Unix.
 #[cfg(unix)]
-#[allow(dead_code, clippy::unused_self)]
+#[allow(clippy::unused_self)]
 impl BrokerManager {
     /// Start a collector: not available, a Unix agent launches nothing.
     pub fn start_collector_rpc(&self, _collector_id: &str) -> Ready<Result<()>> {
@@ -42,10 +42,9 @@ impl BrokerManager {
 #[cfg(not(unix))]
 impl BrokerManager {
     /// Start a collector via RPC
-    #[allow(dead_code)]
     pub async fn start_collector_rpc(&self, collector_id: &str) -> Result<()> {
         let client = self.get_rpc_client(collector_id).await?;
-        let lifecycle_request = CollectorLifecycleRequest::start(collector_id, None);
+        let lifecycle_request = CollectorLifecycleRequest::start(collector_id);
         let request = RpcRequest::lifecycle(
             client.client_id.clone(),
             client.target_topic.clone(),
@@ -107,10 +106,9 @@ impl BrokerManager {
     }
 
     /// Restart a collector via RPC
-    #[allow(dead_code)]
     pub async fn restart_collector_rpc(&self, collector_id: &str) -> Result<()> {
         let client = self.get_rpc_client(collector_id).await?;
-        let lifecycle_request = CollectorLifecycleRequest::restart(collector_id, None);
+        let lifecycle_request = CollectorLifecycleRequest::restart(collector_id);
         let request = RpcRequest::lifecycle(
             client.client_id.clone(),
             client.target_topic.clone(),

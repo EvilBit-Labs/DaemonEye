@@ -41,7 +41,7 @@ Status: Implemented
 
 - The socket is owner-only. The broker's own client authentication is off in the agent.
 - A connected client may subscribe only to public topic patterns, and none that match the restricted alert topic.
-- On Windows a collector's registration is accepted only with the spawn token the agent issued for it. The agent writes the token to an owner-only file when it spawns the collector and passes the path. If the agent cannot open the token store, it refuses every registration. A `procmond` started by hand has no token. On Unix the agent spawns nothing and refuses every registration; admission is planned ([#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193)).
+- On Windows a collector's registration is accepted only with the spawn token the agent issued for it. The agent writes the token to an owner-only file when it spawns the collector and passes the path; nothing spawns one yet ([#443](https://github.com/EvilBit-Labs/DaemonEye/issues/443)). If the agent cannot open the token store, it refuses every registration. A `procmond` started by hand has no token. On Unix the agent spawns nothing and refuses every registration; admission is planned ([#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193)).
 
 A client reconnects with exponential backoff (default 10 attempts, 100 ms rising to 30 s, 5 s connect timeout). `procmond` uses 5 attempts and a 10 s connect timeout, and records events in its write-ahead log before publishing so they survive a disconnect. The broker accepts up to 100 connections.
 

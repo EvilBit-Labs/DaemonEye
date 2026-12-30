@@ -151,7 +151,7 @@ pub struct AuditConfig {
     pub signing_enabled: bool,
 }
 
-/// A default path under the agent's state directory. The agent's account owns that directory.
+/// A default path under the agent's state directory, which the agent's account must own.
 #[macro_export]
 macro_rules! agent_path {
     ($name:literal) => {
@@ -159,8 +159,8 @@ macro_rules! agent_path {
     };
 }
 
-/// A default path under the collectors' state directory. Root owns that directory, so the agent
-/// cannot replace the audit ledger or its key.
+/// A default path under the collectors' state directory. Root must own that directory, so that
+/// the agent cannot replace the audit ledger or its key. Nothing here creates or checks it.
 #[macro_export]
 macro_rules! collectors_path {
     ($name:literal) => {
@@ -859,8 +859,8 @@ impl Default for BrokerConfig {
 ///
 /// The returned path is not length-checked here, because [`Default`] cannot fail. A path that
 /// exceeds the Unix limit is refused at startup by [`BrokerConfig::ensure_socket_directory`]
-/// rather than relocated: the socket directory also holds collector spawn tokens, so silently
-/// moving it would move credentials somewhere the operator never nominated.
+/// rather than relocated: silently moving it would put the broker socket somewhere the operator
+/// never nominated.
 ///
 /// # Platform Limitations
 ///
@@ -908,9 +908,8 @@ impl BrokerConfig {
     /// Returns [`ConfigError::ValidationError`] when the configured path cannot fit a Unix domain
     /// socket address, or an error if directory creation or permission setting fails.
     pub fn ensure_socket_directory(&self) -> anyhow::Result<std::path::PathBuf> {
-        // Refused rather than relocated: this directory also holds collector spawn tokens, so a
-        // fallback to a shorter shared path would put credentials somewhere the operator never
-        // chose. A `BrokerConfig::default()` never passes through `ConfigLoader::validate_config`,
+        // Refused rather than relocated: a fallback to a shorter shared path would put the broker
+        // socket somewhere the operator never chose. A `BrokerConfig::default()` never passes through `ConfigLoader::validate_config`,
         // so the same check runs here, on the startup path every caller takes.
         ConfigLoader::validate_socket_path(&self.socket_path)?;
 
@@ -964,9 +963,8 @@ impl BrokerConfig {
             //
             // The check is on the group/other *write* bits, not on every group/other bit. Both
             // attacks here need write on the parent: pre-creating the directory to own what lands
-            // in it, or replacing it with a symlink. Read or traverse access leaks directory
-            // names, and the credential itself lives in the `spawn-tokens` subdirectory, which its
-            // own store creates owner-only and verifies for owner and symlink separately. Refusing
+            // in it, or replacing it with a symlink. Read or traverse access leaks only directory
+            // names. Refusing
             // on the read bits would also refuse a legitimately shared data directory -- procmond
             // creates it at 0o755 when it starts before the agent -- turning a deployment order
             // into a startup failure for no security gain.
@@ -980,8 +978,7 @@ impl BrokerConfig {
                 })?;
                 anyhow::ensure!(
                     !metadata.file_type().is_symlink(),
-                    "socket directory {} is a symlink; refusing to place a socket and collector \
-                     spawn tokens behind one",
+                    "socket directory {} is a symlink; refusing to place a socket behind one",
                     parent_dir.display()
                 );
                 let mode = metadata.permissions().mode() & 0o777;
@@ -1140,7 +1137,7 @@ impl ConfigLoader {
         // User configuration file (optional)
         match Self::user_config_path() {
             Ok(user_config_path) => {
-                if user_config_path.exists() {
+                if Self::reads_user_config() && user_config_path.exists() {
                     figment = figment.merge(Toml::file(&user_config_path));
                 }
             }
@@ -1173,6 +1170,19 @@ impl ConfigLoader {
     pub fn load_blocking(&self) -> Result<Config, ConfigError> {
         // Use the same figment-based loading for consistency
         self.load()
+    }
+
+    /// A root process skips the per-user file: under `sudo` that path can belong to the invoking
+    /// account, which could then set where a root collector writes.
+    fn reads_user_config() -> bool {
+        #[cfg(unix)]
+        {
+            !rustix::process::geteuid().is_root()
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
     }
 
     /// Get the user configuration file path using platform-aware directory lookup.

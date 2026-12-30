@@ -107,7 +107,8 @@ fn accepts_log_level() -> Result<(), Box<dyn std::error::Error>> {
 #[test]
 fn handles_missing_database_gracefully() -> Result<(), Box<dyn std::error::Error>> {
     // A privileged run is refused before it reaches the database.
-    if runs_privileged() {
+    // The agent's own check, so a root group skips this as well as uid 0.
+    if daemoneye_lib::privilege_check::check_current_process().is_err() {
         return Ok(());
     }
 

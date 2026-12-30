@@ -74,7 +74,7 @@ pub struct BrokerManager {
     config_manager: Arc<ConfigManager>,
     /// Registry tracking registered collectors
     collector_registry: Arc<RwLock<Option<Arc<CollectorRegistry>>>>,
-    /// Spawn-token and schema-catalog gate, sharing the process manager's token store (R8).
+    /// Spawn-token and schema-catalog gate; off Unix it shares the process manager's token store (R8).
     ///
     /// Always `None` on Unix, where registration is closed. Elsewhere `None` only when the token
     /// directory could not be created, and in that case the process
@@ -84,9 +84,8 @@ pub struct BrokerManager {
     collector_admission: Option<Arc<crate::collector_admission::CollectorAdmission>>,
     /// The one detection engine: catalog, rule health, compiled plans and the pushed-task ledger.
     ///
-    /// It has exactly two
-    /// users, the admission gate that feeds it registrations and the agent loop that runs its
-    /// clock, and a second instance would leave the planner reading a catalog nothing ever fills.
+    /// It has two users, the admission gate that feeds it registrations (off Unix) and the
+    /// agent loop that runs its clock, and a second instance would leave the planner reading a catalog nothing ever fills.
     detection_engine: Arc<Mutex<DetectionEngine>>,
     /// RPC clients for collector lifecycle management
     rpc_clients: Arc<RwLock<std::collections::HashMap<String, Arc<CollectorRpcClient>>>>,
@@ -216,14 +215,13 @@ fn collector_launcher(
     (process_manager, collector_admission)
 }
 
-/// Open the spawn-token store beside the broker socket.
+/// Open the spawn-token store under the account's private data directory.
 ///
 /// A failure here is logged and yields `None`, which `start` turns into a registry that refuses
 /// **every** registration. The agent still runs — a daemon with no collectors is degraded but
-/// observable — but nothing registers unauthenticated. `SpawnTokenStore::new` fails on an
-/// `InsecureDirectory` (a group- or world-reachable token directory), on `NoPrivateRoot` off Unix,
-/// and on any I/O failure such as ENOSPC, EMFILE or a read-only filesystem; every one of them
-/// closes registration rather than opening it.
+/// observable — but nothing registers unauthenticated. `SpawnTokenStore::new` fails on
+/// `NoPrivateRoot` and on any I/O failure such as a full or read-only filesystem; every one of
+/// them closes registration rather than opening it.
 #[cfg(not(unix))]
 fn spawn_token_store(
     socket_path: &str,

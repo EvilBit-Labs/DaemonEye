@@ -41,7 +41,7 @@ Status: Implemented
 
 `daemoneye-agent` exits 1 before it touches disk or network when its real or effective user or group is 0, when group 0 is among its supplementary groups, or, on Windows, when its token is elevated or elevation cannot be determined. It never changes its own identity and does not inspect Linux capabilities or saved ids. A Windows service running as LocalSystem, or any elevated start, is therefore refused; run the agent under a non-administrator account. The reasons are in [ADR-0019](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0019-the-agent-refuses-root-and-a-watchdog-launches-it.md).
 
-On Unix the agent launches, stops and restarts no process: those calls return a "not available" error, and it sends collectors nothing at shutdown. On Windows it keeps a process manager that can launch collectors. On every platform a start-collector request cannot set the environment, working directory or arguments, and a configuration update that names `binary_path`, `args`, `env` or `working_dir` is rejected with `LAUNCH_PARAMETER_REJECTED`.
+On Unix the agent launches, stops and restarts no process: those calls return a "not available" error, and it sends collectors nothing at shutdown. On Windows it keeps a process manager that can launch collectors, but nothing starts one yet ([#443](https://github.com/EvilBit-Labs/DaemonEye/issues/443)). On every platform a start-collector request carries no environment, working directory or argument, and the broker rejects a configuration update that names `binary_path`, `args`, `env` or `working_dir` with `LAUNCH_PARAMETER_REJECTED`. A collector refuses a configuration key it does not apply.
 
 ### Root watchdog
 
@@ -85,7 +85,7 @@ Client authentication is off: any process that can open the socket can connect (
 
 Status: Implemented
 
-On Windows the agent mints a token for each collector it spawns and hands it over in an owner-only file. Registration without the matching token is refused, and if the token store cannot be opened every registration is refused. A Unix agent holds no token store and admits no collector. This is the agent's side; `procmond` does not send its registration request yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). Reserved table names, such as `processes`, can be owned only by the collector identity they are reserved for ([ADR-0010](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0010-reserved-table-names-bind-to-an-authenticated-identity.md)). On Windows the token directory's permissions are inherited and not verified.
+On Windows the agent mints a token for a collector it spawns and hands it over in an owner-only file; no code path spawns one yet ([#443](https://github.com/EvilBit-Labs/DaemonEye/issues/443)). Registration without the matching token is refused, and if the token store cannot be opened every registration is refused. A Unix agent holds no token store and admits no collector. This is the agent's side; `procmond` does not send its registration request yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). Reserved table names, such as `processes`, can be owned only by the collector identity they are reserved for ([ADR-0010](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0010-reserved-table-names-bind-to-an-authenticated-identity.md)). On Windows the token directory's permissions are inherited and not verified.
 
 ## Rule safety
 

@@ -71,7 +71,6 @@ impl CollectorRegistry {
         }
     }
 
-    #[cfg_attr(unix, allow(dead_code))] // Unix registration is closed; only tests build the gate
     /// Create a registry that admits only collectors presenting their issued spawn token (R8).
     pub fn with_admission(admission: Arc<CollectorAdmission>) -> Self {
         Self::new(

@@ -14,11 +14,23 @@ fn runs_as_root() -> std::io::Result<bool> {
     }
 }
 
+/// Whether the CLI would refuse this test process, which covers a root group as well as uid 0.
+fn is_refused() -> bool {
+    #[cfg(unix)]
+    {
+        daemoneye_lib::privilege_check::check_current_process().is_err()
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
 #[test]
 fn prints_expected_greeting() -> Result<(), Box<dyn std::error::Error>> {
     use tempfile::tempdir;
 
-    if runs_as_root()? {
+    if is_refused() {
         return Ok(());
     }
     let temp_dir = tempdir()?;
@@ -42,7 +54,7 @@ fn prints_expected_greeting() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn reports_a_missing_store_and_creates_nothing() -> Result<(), Box<dyn std::error::Error>> {
-    if runs_as_root()? {
+    if is_refused() {
         return Ok(());
     }
     let temp_dir = tempfile::tempdir()?;

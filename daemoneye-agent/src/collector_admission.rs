@@ -85,7 +85,6 @@ pub struct CollectorAdmission {
 }
 
 impl CollectorAdmission {
-    #[cfg_attr(unix, allow(dead_code))] // Unix registration is closed; only tests build the gate
     /// Build an admission gate over the token store the process manager mints into and the engine
     /// the planner reads.
     ///

@@ -11,7 +11,6 @@ use uuid::Uuid;
 pub struct ConfigUpdateResult {
     pub version: u64,
     pub changed_fields: Vec<String>,
-    pub restart_performed: bool,
     pub timestamp: SystemTime,
 }
 
@@ -264,12 +263,6 @@ pub struct CollectorLifecycleRequest {
     pub collector_id: String,
     /// Collector type (procmond, netmond, etc.)
     pub collector_type: String,
-    /// Configuration overrides; a Start request cannot set launch parameters, so it ignores these
-    pub config_overrides: Option<HashMap<String, serde_json::Value>>,
-    /// Environment variables; ignored by Start
-    pub environment: Option<HashMap<String, String>>,
-    /// Working directory; ignored by Start
-    pub working_directory: Option<String>,
     /// Resource limits
     pub resource_limits: Option<ResourceLimits>,
     /// Startup timeout
@@ -424,8 +417,6 @@ pub struct ConfigUpdateRequest {
     pub config_changes: HashMap<String, serde_json::Value>,
     /// Whether to validate configuration before applying
     pub validate_only: bool,
-    /// Ignored: a config update never restarts a collector
-    pub restart_required: bool,
     /// Rollback configuration if update fails
     pub rollback_on_failure: bool,
 }
@@ -540,16 +531,10 @@ pub struct TimeoutLimits {
 
 impl CollectorLifecycleRequest {
     /// Create a start collector request
-    pub fn start(
-        collector_id: &str,
-        config_overrides: Option<HashMap<String, serde_json::Value>>,
-    ) -> Self {
+    pub fn start(collector_id: &str) -> Self {
         Self {
             collector_id: collector_id.to_owned(),
             collector_type: collector_id.to_owned(), // Default to same as ID
-            config_overrides,
-            environment: None,
-            working_directory: None,
             resource_limits: None,
             startup_timeout_ms: Some(30000), // 30 seconds default
         }
@@ -560,25 +545,16 @@ impl CollectorLifecycleRequest {
         Self {
             collector_id: collector_id.to_owned(),
             collector_type: collector_id.to_owned(),
-            config_overrides: None,
-            environment: None,
-            working_directory: None,
             resource_limits: None,
             startup_timeout_ms: None,
         }
     }
 
     /// Create a restart collector request
-    pub fn restart(
-        collector_id: &str,
-        config_overrides: Option<HashMap<String, serde_json::Value>>,
-    ) -> Self {
+    pub fn restart(collector_id: &str) -> Self {
         Self {
             collector_id: collector_id.to_owned(),
             collector_type: collector_id.to_owned(),
-            config_overrides,
-            environment: None,
-            working_directory: None,
             resource_limits: None,
             startup_timeout_ms: Some(30000),
         }

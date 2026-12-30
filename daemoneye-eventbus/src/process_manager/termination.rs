@@ -33,7 +33,9 @@ impl CollectorProcessManager {
     ///
     /// # Platform Notes
     ///
-    /// - **Unix**: Graceful stop sends SIGTERM, force kill sends SIGKILL
+    /// - **Unix**: signals are compiled only with the `freebsd` feature (SIGTERM, then SIGKILL).
+    ///   Without it a stop sends no signal: unless RPC shutdown succeeds it times out and the
+    ///   process keeps running.
     /// - **Windows**: Both graceful and force kill use `TerminateProcess` (immediate termination)
     ///   Windows does not support graceful process termination; applications must implement
     ///   their own shutdown coordination (e.g., via named events or window messages).

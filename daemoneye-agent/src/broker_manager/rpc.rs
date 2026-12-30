@@ -190,9 +190,11 @@ impl HealthProvider for BrokerManager {
         &self,
         collector_id: &str,
     ) -> std::result::Result<HealthCheckData, daemoneye_eventbus::ProcessManagerError> {
-        Err(daemoneye_eventbus::ProcessManagerError::ProcessNotFound(
-            collector_id.to_owned(),
-        ))
+        Err(
+            daemoneye_eventbus::ProcessManagerError::PlatformNotSupported(format!(
+                "the agent manages no collector process on Unix, so it cannot report on {collector_id}"
+            )),
+        )
     }
 }
 
@@ -351,7 +353,6 @@ impl ConfigProvider for BrokerManager {
             return Ok(ConfigUpdateResult {
                 version: snapshot.version,
                 changed_fields: Vec::new(),
-                restart_performed: false,
                 timestamp: std::time::SystemTime::now(),
             });
         }
@@ -401,7 +402,6 @@ impl ConfigProvider for BrokerManager {
         Ok(ConfigUpdateResult {
             version: snapshot.version,
             changed_fields,
-            restart_performed: false,
             timestamp: std::time::SystemTime::now(),
         })
     }
@@ -445,12 +445,24 @@ impl RegistrationProvider for BrokerManager {
             // Registration indicates the collector has completed its initialization
             let all_ready = self.mark_collector_ready(&request.collector_id).await;
 
-            // Check if we should transition to Ready state
-            if all_ready {
-                let current_state = self.agent_state().await;
-                if matches!(current_state, super::state::AgentState::Loading) {
+            match self.agent_state().await {
+                super::state::AgentState::Loading if all_ready => {
                     info!("All expected collectors are ready, agent can transition to Ready state");
                 }
+                // The startup broadcast is sent once, so a collector that registers later would idle.
+                super::state::AgentState::SteadyState => {
+                    if let Err(e) = self.broadcast_begin_monitoring().await {
+                        warn!(
+                            collector_id = %request.collector_id,
+                            error = %e,
+                            "Failed to send 'begin monitoring' to a collector that registered late"
+                        );
+                    }
+                }
+                super::state::AgentState::Loading
+                | super::state::AgentState::Ready
+                | super::state::AgentState::StartupFailed { .. }
+                | super::state::AgentState::ShuttingDown => {}
             }
         }
 

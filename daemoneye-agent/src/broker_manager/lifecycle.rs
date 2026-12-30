@@ -321,8 +321,8 @@ impl BrokerManager {
 
     /// Actively probe broker and collector health, returning the derived status.
     ///
-    /// Returns `Healthy` only when broker statistics are available and no managed
-    /// collector reports unhealthy/degraded; otherwise returns `Unhealthy` with a
+    /// Returns `Healthy` only when broker statistics are available, every listed
+    /// collector has registered and no managed collector reports unhealthy/degraded; otherwise returns `Unhealthy` with a
     /// reason. This performs no caching — callers persist the result.
     async fn probe_health(&self) -> BrokerHealth {
         let Some(stats) = self.statistics().await else {
@@ -336,6 +336,14 @@ impl BrokerManager {
             uptime_seconds = stats.uptime_seconds,
             "Broker health check passed"
         );
+
+        let dropped = self.readiness_tracker.read().await.dropped();
+        if !dropped.is_empty() {
+            return BrokerHealth::Unhealthy(format!(
+                "collectors not monitoring: {}",
+                dropped.join(", ")
+            ));
+        }
 
         // A Unix agent manages no collector process to report on.
         #[cfg(unix)]

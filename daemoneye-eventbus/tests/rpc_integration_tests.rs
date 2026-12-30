@@ -237,7 +237,7 @@ async fn test_collector_start_lifecycle() {
     let mut service = TestRpcService::new();
 
     // Create start request
-    let lifecycle_req = CollectorLifecycleRequest::start("test-collector", None);
+    let lifecycle_req = CollectorLifecycleRequest::start("test-collector");
     let request = RpcRequest::lifecycle(
         "test-client".to_string(),
         "control.collector.test-collector".to_string(),
@@ -389,7 +389,6 @@ async fn test_configuration_update_request() {
         collector_id: "test-collector".to_string(),
         config_changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -612,7 +611,6 @@ async fn test_config_validate_only_via_rpc() {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: true,
-            restart_required: false,
             rollback_on_failure: true,
         },
         Duration::from_secs(2),
@@ -698,7 +696,6 @@ async fn test_hot_reload_notification_published() {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false,
             rollback_on_failure: true,
         },
         Duration::from_secs(2),
@@ -796,7 +793,6 @@ async fn test_config_change_naming_launch_parameter_is_rejected() {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: true,
             rollback_on_failure: true,
         },
         Duration::from_secs(5),
@@ -817,7 +813,7 @@ async fn test_config_change_naming_launch_parameter_is_rejected() {
 
 #[tokio::test]
 async fn test_rpc_request_serialization() {
-    let lifecycle_req = CollectorLifecycleRequest::start("test-collector", None);
+    let lifecycle_req = CollectorLifecycleRequest::start("test-collector");
     let request = RpcRequest::lifecycle(
         "test-client".to_string(),
         "control.collector.test-collector".to_string(),
@@ -1142,7 +1138,7 @@ async fn test_rpc_call_with_lifecycle_operation() -> Result<()> {
     // No sleep needed: setup_test_service_handler subscribes before returning.
 
     // Create start request
-    let lifecycle_request = CollectorLifecycleRequest::start("test-collector", None);
+    let lifecycle_request = CollectorLifecycleRequest::start("test-collector");
     let request = RpcRequest::lifecycle(
         client.client_id.clone(),
         "control.collector.test".to_string(),
@@ -1499,9 +1495,6 @@ async fn test_rpc_start_collector_with_process_manager() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: Some(HashMap::new()),
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: Some(10000),
     };
@@ -1649,9 +1642,6 @@ async fn test_rpc_restart_collector_with_process_manager() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: Some(HashMap::new()),
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: Some(15000),
     };
@@ -1865,9 +1855,6 @@ async fn test_rpc_pause_collector_with_process_manager() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: Some(HashMap::new()),
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: Some(5000),
     };
@@ -1952,9 +1939,6 @@ async fn test_rpc_resume_collector_with_process_manager() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: Some(HashMap::new()),
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: Some(5000),
     };
@@ -2033,9 +2017,6 @@ async fn test_rpc_pause_not_supported_windows() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: None,
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: None,
     };
@@ -2163,7 +2144,6 @@ async fn test_hot_reload_notification_and_pid_stable() -> Result<()> {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false,
             rollback_on_failure: true,
         },
         Duration::from_secs(5),
@@ -2282,7 +2262,6 @@ async fn test_config_update_rollback_on_failure() -> Result<()> {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false,
             rollback_on_failure: true,
         },
         Duration::from_secs(5),

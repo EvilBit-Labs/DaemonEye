@@ -16,14 +16,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use tracing::{debug, error, info, warn};
 
-mod broker_manager;
-mod collector_admission;
-mod collector_config;
-mod collector_registry;
-mod health;
+use daemoneye_agent::broker_manager;
+use daemoneye_agent::collector_config;
 mod integrity_alerts;
-mod ipc_server;
-mod pushdown_renewal;
+use daemoneye_agent::ipc_server;
+use daemoneye_agent::pushdown_renewal;
 
 use broker_manager::BrokerManager;
 use collector_config::CollectorsConfig;
@@ -180,7 +177,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await;
 
     // Get the startup timeout from the collectors configuration
-    let startup_timeout = broker_manager.get_startup_timeout().await;
+    let configured_timeout = broker_manager.get_startup_timeout().await;
+    // Registration is closed on Unix, so no collector can arrive during a wait.
+    let startup_timeout = if cfg!(unix) {
+        Duration::ZERO
+    } else {
+        configured_timeout
+    };
 
     let current_agent_state = broker_manager.agent_state().await;
     info!(
@@ -656,7 +659,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         broker_manager::BrokerHealth::Starting
                         | broker_manager::BrokerHealth::ShuttingDown
-                        | broker_manager::BrokerHealth::Stopped => {
+                        | broker_manager::BrokerHealth::Stopped
+                        | _ => {
                             debug!(status = ?broker_health, "Broker health status");
                         }
                     }
@@ -672,7 +676,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         ipc_server::IpcServerHealth::Starting
                         | ipc_server::IpcServerHealth::ShuttingDown
-                        | ipc_server::IpcServerHealth::Stopped => {
+                        | ipc_server::IpcServerHealth::Stopped
+                        | _ => {
                             debug!(status = ?ipc_health, "IPC server health status");
                         }
                     }
