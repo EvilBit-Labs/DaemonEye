@@ -2,14 +2,14 @@
 
 use super::BrokerManager;
 use super::health::BrokerHealth;
+use crate::collector_registry::CollectorRegistry;
 use crate::health;
 use anyhow::{Context, Result};
 use daemoneye_eventbus::ConfigManager;
+#[cfg(not(unix))]
+use daemoneye_eventbus::process_manager::CollectorProcessManager;
 use daemoneye_eventbus::rpc::CollectorRpcClient;
-use daemoneye_eventbus::{
-    DaemoneyeBroker, DaemoneyeEventBus, EventBus, EventBusStatistics,
-    process_manager::CollectorProcessManager,
-};
+use daemoneye_eventbus::{DaemoneyeBroker, DaemoneyeEventBus, EventBus, EventBusStatistics};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -69,10 +69,33 @@ impl BrokerManager {
         *self.broker.write().await = Some(Arc::clone(&broker_arc));
         *self.event_bus.lock().await = Some(event_bus);
 
+        let registry = self.collector_registry_for_platform()?;
+        *self.collector_registry.write().await = Some(Arc::new(registry));
+
+        // Update health status to healthy
+        *self.health_status.write().await = BrokerHealth::Healthy;
+
+        info!("Embedded DaemonEye EventBus broker started successfully");
+        Ok(())
+    }
+
+    /// A Unix agent has no spawn-token store, so nothing can be authenticated: registration is
+    /// closed.
+    #[cfg(unix)]
+    fn collector_registry_for_platform(&self) -> Result<CollectorRegistry> {
+        anyhow::ensure!(
+            self.collector_admission.is_none(),
+            "a Unix agent holds no spawn-token store, so registration has no gate"
+        );
+        Ok(CollectorRegistry::closed())
+    }
+
+    #[cfg(not(unix))]
+    fn collector_registry_for_platform(&self) -> Result<CollectorRegistry> {
         // Initialize collector registry behind the spawn-token gate. The assertion checks the
         // behavioural consequence — that the gate verifies against the very store the process
         // manager mints into — not merely that a store was constructed.
-        let registry = if let Some(ref admission) = self.collector_admission {
+        Ok(if let Some(ref admission) = self.collector_admission {
             let minting = self.process_manager.spawn_token_store();
             anyhow::ensure!(
                 minting.is_some_and(|store| admission.shares_token_store_with(store)),
@@ -85,7 +108,7 @@ impl BrokerManager {
                 admission.shares_engine_with(&self.detection_engine),
                 "collector registration gate is not wired to the detection engine the agent plans against"
             );
-            crate::collector_registry::CollectorRegistry::with_admission(Arc::clone(admission))
+            CollectorRegistry::with_admission(Arc::clone(admission))
         } else {
             // The mirror of the two assertions above, for the arm that previously had none:
             // with no gate there is nothing to check sharing against, so what must hold is
@@ -99,15 +122,8 @@ impl BrokerManager {
                 "No spawn-token store could be opened; registration is closed and every \
                  collector will be refused"
             );
-            crate::collector_registry::CollectorRegistry::closed()
-        };
-        *self.collector_registry.write().await = Some(Arc::new(registry));
-
-        // Update health status to healthy
-        *self.health_status.write().await = BrokerHealth::Healthy;
-
-        info!("Embedded DaemonEye EventBus broker started successfully");
-        Ok(())
+            CollectorRegistry::closed()
+        })
     }
 
     /// Gracefully shutdown the embedded broker
@@ -117,34 +133,9 @@ impl BrokerManager {
         // Update health status to shutting down
         *self.health_status.write().await = BrokerHealth::ShuttingDown;
 
-        // Send graceful shutdown RPC to all collectors first
-        info!("Sending graceful shutdown RPC to all collectors");
-        let collector_ids: Vec<String> = {
-            let clients = self.rpc_clients.read().await;
-            clients.keys().cloned().collect()
-        };
-
-        for collector_id in &collector_ids {
-            if let Err(e) = self.stop_collector_rpc(collector_id, true).await {
-                warn!(
-                    collector_id = %collector_id,
-                    error = %e,
-                    "Failed to send graceful shutdown RPC, will fall back to signal-based shutdown"
-                );
-            }
-        }
-
-        // Wait a bit for RPC responses
-        tokio::time::sleep(Duration::from_secs(2)).await;
-
-        // Shutdown all managed collector processes (fallback to signals)
-        info!("Shutting down managed collector processes");
-        if let Err(e) = self.process_manager.shutdown_all().await {
-            error!(error = %e, "Failed to shutdown all collector processes");
-            // Continue with broker shutdown even if collector shutdown fails
-        } else {
-            info!("All collector processes shut down successfully");
-        }
+        // A Unix agent supervises no collector, so it asks none to shut down.
+        #[cfg(not(unix))]
+        self.shutdown_collectors().await;
 
         // Clean up RPC clients. Drain the map into a local Vec under the lock,
         // then release the lock before awaiting each client shutdown so the
@@ -227,6 +218,35 @@ impl BrokerManager {
         Ok(())
     }
 
+    /// Ask every collector to shut down, then stop whatever is still running.
+    #[cfg(not(unix))]
+    async fn shutdown_collectors(&self) {
+        info!("Sending graceful shutdown RPC to all collectors");
+        let collector_ids: Vec<String> = {
+            let clients = self.rpc_clients.read().await;
+            clients.keys().cloned().collect()
+        };
+
+        for collector_id in &collector_ids {
+            if let Err(e) = self.stop_collector_rpc(collector_id, true).await {
+                warn!(
+                    collector_id = %collector_id,
+                    error = %e,
+                    "Failed to send graceful shutdown RPC, will fall back to signal-based shutdown"
+                );
+            }
+        }
+
+        tokio::time::sleep(Duration::from_secs(2)).await;
+
+        info!("Shutting down managed collector processes");
+        if let Err(e) = self.process_manager.shutdown_all().await {
+            error!(error = %e, "Failed to shutdown all collector processes");
+        } else {
+            info!("All collector processes shut down successfully");
+        }
+    }
+
     /// Get the current health status of the broker
     pub async fn health_status(&self) -> BrokerHealth {
         let health = self.health_status.read().await;
@@ -262,6 +282,7 @@ impl BrokerManager {
     }
 
     /// Get a reference to the process manager
+    #[cfg(not(unix))]
     #[allow(dead_code)] // Public accessor for future use
     pub const fn process_manager(&self) -> &Arc<CollectorProcessManager> {
         &self.process_manager
@@ -300,8 +321,8 @@ impl BrokerManager {
 
     /// Actively probe broker and collector health, returning the derived status.
     ///
-    /// Returns `Healthy` only when broker statistics are available and no managed
-    /// collector reports unhealthy/degraded; otherwise returns `Unhealthy` with a
+    /// Returns `Healthy` only when broker statistics are available, every listed
+    /// collector has registered and no managed collector reports unhealthy/degraded; otherwise returns `Unhealthy` with a
     /// reason. This performs no caching — callers persist the result.
     async fn probe_health(&self) -> BrokerHealth {
         let Some(stats) = self.statistics().await else {
@@ -316,7 +337,28 @@ impl BrokerManager {
             "Broker health check passed"
         );
 
-        // Aggregate collector health across all managed collectors.
+        let dropped = self.readiness_tracker.read().await.dropped();
+        if !dropped.is_empty() {
+            return BrokerHealth::Unhealthy(format!(
+                "collectors not monitoring: {}",
+                dropped.join(", ")
+            ));
+        }
+
+        // A Unix agent manages no collector process to report on.
+        #[cfg(unix)]
+        {
+            BrokerHealth::Healthy
+        }
+        #[cfg(not(unix))]
+        {
+            self.collector_processes_health().await
+        }
+    }
+
+    /// Aggregate collector health across all managed collectors.
+    #[cfg(not(unix))]
+    async fn collector_processes_health(&self) -> BrokerHealth {
         let collector_ids = self.process_manager.list_collector_ids().await;
         let mut any_unhealthy = false;
         let mut any_degraded = false;

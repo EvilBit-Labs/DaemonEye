@@ -11,6 +11,8 @@
 //! Each stage escalates if the previous action fails or times out.
 
 use crate::broker_manager::BrokerManager;
+#[cfg(unix)]
+use crate::broker_manager::LifecycleUnavailable;
 use crate::collector_registry::HeartbeatStatus;
 use std::time::Duration;
 use thiserror::Error;
@@ -26,9 +28,11 @@ const HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Default timeout for force kill.
+#[cfg(not(unix))]
 const FORCE_KILL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Default timeout for restart.
+#[cfg(not(unix))]
 const RESTART_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// Recovery actions in escalating order.
@@ -226,6 +230,8 @@ impl CollectorRecoveryState {
 /// 3. Force kill via process manager
 /// 4. Restart via process manager
 ///
+/// On Unix the agent controls no collector process, so steps 2 to 4 are not available.
+///
 /// Returns when the collector is recovered or all actions are exhausted.
 #[allow(dead_code)]
 pub async fn execute_recovery(
@@ -318,8 +324,18 @@ async fn execute_action(
     match action {
         RecoveryAction::HealthCheck => execute_health_check(manager, collector_id).await,
         RecoveryAction::GracefulShutdown => execute_graceful_shutdown(manager, collector_id).await,
+        #[cfg(not(unix))]
         RecoveryAction::ForceKill => execute_force_kill(manager, collector_id).await,
+        #[cfg(not(unix))]
         RecoveryAction::Restart => execute_restart(manager, collector_id).await,
+        #[cfg(unix)]
+        RecoveryAction::ForceKill => Err(RecoveryError::ForceKillFailed(
+            LifecycleUnavailable.to_string(),
+        )),
+        #[cfg(unix)]
+        RecoveryAction::Restart => Err(RecoveryError::RestartFailed(
+            LifecycleUnavailable.to_string(),
+        )),
     }
 }
 
@@ -379,6 +395,7 @@ async fn execute_graceful_shutdown(
 }
 
 /// Execute force kill via process manager.
+#[cfg(not(unix))]
 async fn execute_force_kill(
     manager: &BrokerManager,
     collector_id: &str,
@@ -406,6 +423,7 @@ async fn execute_force_kill(
 }
 
 /// Execute restart via process manager.
+#[cfg(not(unix))]
 async fn execute_restart(manager: &BrokerManager, collector_id: &str) -> Result<(), RecoveryError> {
     debug!(collector_id = %collector_id, "Executing restart");
 

@@ -470,15 +470,13 @@ async fn test_wait_for_collectors_ready_timeout() {
 
     assert!(!result, "Should timeout and return false");
 
-    // Agent state should be StartupFailed
-    let state = manager.agent_state().await;
-    match state {
-        AgentState::StartupFailed { reason } => {
-            assert!(reason.contains("never-registers"));
-            assert!(reason.contains("Timeout"));
-        }
-        _ => panic!("Expected StartupFailed state, got {state:?}"),
-    }
+    // The agent stops waiting for the missing collector and can still start.
+    assert_eq!(manager.pending_collectors().await, Vec::<String>::new());
+    manager
+        .transition_to_ready()
+        .await
+        .expect("ready without the late collector");
+    assert_eq!(manager.agent_state().await, AgentState::Ready);
 }
 
 #[tokio::test]
@@ -526,16 +524,6 @@ async fn test_get_startup_timeout() {
 
     // Should return 90 (max of enabled collectors)
     assert_eq!(manager.get_startup_timeout().await, Duration::from_secs(90));
-}
-
-#[tokio::test]
-async fn test_drop_privileges_stub() {
-    let config = BrokerConfig::default();
-    let manager = BrokerManager::new(config);
-
-    // The stub should succeed without doing anything
-    let result = manager.drop_privileges().await;
-    assert!(result.is_ok());
 }
 
 #[tokio::test]

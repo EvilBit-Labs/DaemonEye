@@ -30,7 +30,7 @@
 //!     let mut rpc_client = CollectorRpcClient::new("control.collector.procmond", broker).await?;
 //!
 //!     // Create a lifecycle request
-//!     let lifecycle_request = CollectorLifecycleRequest::start("procmond", None);
+//!     let lifecycle_request = CollectorLifecycleRequest::start("procmond");
 //!     let request = RpcRequest::lifecycle(
 //!         "client-id".to_string(),
 //!         "control.collector.procmond".to_string(),

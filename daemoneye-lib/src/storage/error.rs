@@ -41,7 +41,7 @@ pub enum StorageError {
     },
 
     /// The database file could not be opened or created.
-    #[error("Failed to open/create database at '{path}'")]
+    #[error("Failed to open database at '{path}'")]
     DatabaseCreationFailed {
         /// Offending path.
         path: PathBuf,

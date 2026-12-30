@@ -108,7 +108,7 @@ The broker keeps no messages on disk. Delivery is at most once: a message with n
 
 Status: Implemented
 
-RPC requests and responses are `postcard`-encoded. `CollectorOperation` covers register, deregister, start, stop, restart, health check, configuration update, capabilities, graceful and forced shutdown, pause, resume and task execution. Each request carries an absolute deadline; the service rejects an expired request and the client stops waiting at the deadline. The RPC client does not retry. The base service rejects task execution.
+RPC requests and responses are `postcard`-encoded. `CollectorOperation` covers register, deregister, start, stop, restart, health check, configuration update, capabilities, graceful and forced shutdown, pause, resume and task execution. Each request carries an absolute deadline; the service rejects an expired request and the client stops waiting at the deadline. The RPC client does not retry. The base service rejects task execution. A start request cannot set the launched program's environment, working directory or arguments, and a configuration update that names `binary_path`, `args`, `env` or `working_dir` is rejected with `LAUNCH_PARAMETER_REJECTED`.
 
 ### Collection over RPC
 
@@ -132,7 +132,7 @@ The agent reads `broker.socket_path` and listens there.
 
 ```yaml
 broker:
-  socket_path: /run/daemoneye/eventbus.sock
+  socket_path: /var/lib/daemoneye/agent/daemoneye-eventbus.sock
 ```
 
 The default is `daemoneye-eventbus.sock` in the agent's data directory, or `\\.\pipe\daemoneye-eventbus` on Windows. For socket path limits see [Unix path length](ipc.md#unix-path-length). The broker's connection limit is 100, and accept attempts that time out are wrongly counted against it ([#439](https://github.com/EvilBit-Labs/DaemonEye/issues/439)); `broker.max_connections` and `broker.message_buffer_size` are not passed to it.
@@ -143,7 +143,7 @@ The default is `daemoneye-eventbus.sock` in the agent's data directory, or `\\.\
 
 Status: Implemented
 
-`CollectorProcessManager` starts, stops and restarts collector processes. The binary comes from the per-collector configuration or, if that path is empty, from the `collector_binaries` map; there is no search of default paths. Auto-restart needs both the global and the per-collector flag and stops at `max_restarts`. A graceful stop tries RPC first when a client is attached. Unix signals are compiled only with the crate's `freebsd` feature: without it a graceful stop waits for the timeout and then kills the process, and pause and resume return an error.
+`CollectorProcessManager` starts, stops and restarts collector processes. The agent holds it on Windows only, where no code path starts a collector yet ([#443](https://github.com/EvilBit-Labs/DaemonEye/issues/443)); a Unix agent launches and stops nothing ([ADR-0019](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0019-the-agent-refuses-root-and-a-watchdog-launches-it.md)). The binary comes from the per-collector configuration or, if that path is empty, from the `collector_binaries` map; there is no search of default paths. Auto-restart needs both the global and the per-collector flag and stops at `max_restarts`. A graceful stop tries RPC first when a client is attached. Unix signals, including the forced kill, are compiled only with the crate's `freebsd` feature. Without it, a stop on Linux or macOS sends no signal: unless RPC shutdown succeeds, it waits for the timeout, returns a timeout error and leaves the process running. Pause and resume return an error.
 
 ## Library Code No Binary Uses
 

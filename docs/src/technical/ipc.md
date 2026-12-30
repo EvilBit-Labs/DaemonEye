@@ -16,12 +16,12 @@ Both use Unix domain sockets on Unix and named pipes on Windows.
 
 Status: Implemented
 
-| Listener                                    | Unix path                                    | Windows pipe                        |
-| ------------------------------------------- | -------------------------------------------- | ----------------------------------- |
-| Agent event bus broker                      | `/var/lib/daemoneye/daemoneye-eventbus.sock` | `\\.\pipe\daemoneye-eventbus`       |
-| Agent CLI listener                          | `/var/run/daemoneye/agent-cli.sock`          | `\\.\pipe\daemoneye\agent-cli`      |
-| `procmond` without a broker (standalone)    | `/var/run/daemoneye/procmond.sock`           | `\\.\pipe\daemoneye\procmond`       |
-| `collector-core` collector with no endpoint | `c<id>.sock` in a new temporary directory    | `\\.\pipe\daemoneye\collector-<id>` |
+| Listener                                    | Unix path                                          | Windows pipe                        |
+| ------------------------------------------- | -------------------------------------------------- | ----------------------------------- |
+| Agent event bus broker                      | `/var/lib/daemoneye/agent/daemoneye-eventbus.sock` | `\\.\pipe\daemoneye-eventbus`       |
+| Agent CLI listener                          | `/var/lib/daemoneye/agent/agent-cli.sock`          | `\\.\pipe\daemoneye\agent-cli`      |
+| `procmond` without a broker (standalone)    | `/var/run/daemoneye/procmond.sock`                 | `\\.\pipe\daemoneye\procmond`       |
+| `collector-core` collector with no endpoint | `c<id>.sock` in a new temporary directory          | `\\.\pipe\daemoneye\collector-<id>` |
 
 The broker path is set by `broker.socket_path`. `procmond` connects to the broker when `DAEMONEYE_BROKER_SOCKET` is set, and runs standalone when it is not. On Unix the variable is the socket path. On Windows its value is ignored and `procmond` dials `\\.\pipe\DaemonEye-broker`, which is not the agent's default pipe.
 
@@ -41,7 +41,7 @@ Status: Implemented
 
 - The socket is owner-only. The broker's own client authentication is off in the agent.
 - A connected client may subscribe only to public topic patterns, and none that match the restricted alert topic.
-- A collector's registration is accepted only with the spawn token the agent issued for it. The agent writes the token to an owner-only file when it spawns the collector and passes the path. If the agent cannot open the token store, it refuses every registration. A `procmond` started by hand has no token.
+- On Windows a collector's registration is accepted only with the spawn token the agent issued for it. The agent writes the token to an owner-only file when it spawns the collector and passes the path; nothing spawns one yet ([#443](https://github.com/EvilBit-Labs/DaemonEye/issues/443)). If the agent cannot open the token store, it refuses every registration. A `procmond` started by hand has no token. On Unix the agent spawns nothing and refuses every registration; admission is planned ([#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193)).
 
 A client reconnects with exponential backoff (default 10 attempts, 100 ms rising to 30 s, 5 s connect timeout). `procmond` uses 5 attempts and a 10 s connect timeout, and records events in its write-ahead log before publishing so they survive a disconnect. The broker accepts up to 100 connections.
 

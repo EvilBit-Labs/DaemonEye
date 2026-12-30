@@ -8,25 +8,26 @@ use std::collections::HashSet;
 /// - Loading → Ready → `SteadyState`
 ///
 /// This ensures coordinated startup where all collectors are ready before
-/// the agent drops privileges and enters normal operation.
+/// the agent enters normal operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 #[allow(dead_code)] // Variants constructed by state machine methods, used in Task #15
 pub enum AgentState {
-    /// Agent is starting up, broker initializing, spawning collectors.
+    /// Agent is starting up, broker initializing.
     /// The agent waits for all expected collectors to register and report "ready".
     Loading,
 
-    /// All collectors have registered and reported "ready".
-    /// The caller should drop privileges (if configured) before transitioning to `SteadyState`.
+    /// Every collector still expected has registered. Ones that missed the startup timeout are
+    /// not expected and make the broker read unhealthy until they register.
     Ready,
 
     /// Normal operation. Collectors are actively monitoring.
     /// The "begin monitoring" message is broadcast during `transition_to_steady_state()`.
     SteadyState,
 
-    /// Agent failed to start (collectors didn't report ready within timeout).
-    StartupFailed { reason: String },
+    StartupFailed {
+        reason: String,
+    },
 
     /// Agent is shutting down.
     ShuttingDown,
@@ -72,6 +73,8 @@ pub(super) struct CollectorReadinessTracker {
     expected_collectors: HashSet<String>,
     /// Set of collector IDs that have reported ready.
     ready_collectors: HashSet<String>,
+    /// Collectors that missed the startup timeout and have not registered since.
+    dropped: HashSet<String>,
 }
 
 #[allow(dead_code)] // Methods used by BrokerManager state machine, integrated in Task #15
@@ -82,6 +85,7 @@ impl CollectorReadinessTracker {
         Self {
             expected_collectors,
             ready_collectors: HashSet::new(),
+            dropped: HashSet::new(),
         }
     }
 
@@ -90,6 +94,7 @@ impl CollectorReadinessTracker {
         Self {
             expected_collectors: HashSet::new(),
             ready_collectors: HashSet::new(),
+            dropped: HashSet::new(),
         }
     }
 
@@ -100,6 +105,10 @@ impl CollectorReadinessTracker {
     /// `all_ready` (which only consults `expected_collectors`), producing a
     /// misleading ready count.
     pub(super) fn mark_ready(&mut self, collector_id: &str) {
+        // A collector that registers late is expected again.
+        if let Some(id) = self.dropped.take(collector_id) {
+            self.expected_collectors.insert(id);
+        }
         if self.expected_collectors.contains(collector_id) {
             self.ready_collectors.insert(collector_id.to_owned());
         }
@@ -114,6 +123,24 @@ impl CollectorReadinessTracker {
         self.expected_collectors
             .iter()
             .all(|id| self.ready_collectors.contains(id))
+    }
+
+    /// Stop expecting the collectors that have not reported ready, and return them sorted.
+    pub(super) fn stop_expecting_pending(&mut self) -> Vec<String> {
+        let ready = &self.ready_collectors;
+        let dropped: Vec<String> = self
+            .expected_collectors
+            .extract_if(|id| !ready.contains(id))
+            .collect();
+        self.dropped.extend(dropped.iter().cloned());
+        self.dropped()
+    }
+
+    /// Collectors that missed the startup timeout and have not registered since, sorted.
+    pub(super) fn dropped(&self) -> Vec<String> {
+        let mut dropped: Vec<String> = self.dropped.iter().cloned().collect();
+        dropped.sort_unstable();
+        dropped
     }
 
     /// Get the list of collectors that haven't reported ready yet.

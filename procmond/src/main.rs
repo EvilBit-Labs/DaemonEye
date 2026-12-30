@@ -145,7 +145,7 @@ fn parse_interval(s: &str) -> Result<u64, String> {
 #[command(version)]
 struct Cli {
     /// Database path
-    #[arg(short, long, default_value = "/var/lib/daemoneye/processes.db")]
+    #[arg(short, long, default_value = daemoneye_lib::collectors_path!("processes.db"))]
     database: String,
 
     /// Log level
@@ -301,7 +301,7 @@ pub async fn main() -> anyhow::Result<()> {
 
         // Initialize EventBusConnector with WAL directory
         let wal_dir = PathBuf::from(&cli.database).parent().map_or_else(
-            || PathBuf::from("/var/lib/daemoneye/wal"),
+            || PathBuf::from(daemoneye_lib::collectors_path!("wal")),
             |p| p.join("wal"),
         );
 

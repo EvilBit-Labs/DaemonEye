@@ -135,8 +135,7 @@ impl BrokerManager {
 
     /// Transition from Ready to `SteadyState` and broadcast "begin monitoring".
     ///
-    /// This transition occurs after privilege dropping (if configured) and
-    /// signals all collectors to begin their monitoring operations.
+    /// This transition signals all collectors to begin their monitoring operations.
     #[allow(dead_code)]
     pub async fn transition_to_steady_state(&self) -> Result<()> {
         let mut state = self.agent_state.write().await;
@@ -195,9 +194,6 @@ impl BrokerManager {
     }
 
     /// Mark the agent startup as failed.
-    ///
-    /// This is called when the startup timeout expires before all collectors
-    /// have reported ready.
     #[allow(dead_code)]
     pub async fn mark_startup_failed(&self, reason: String) {
         let mut state = self.agent_state.write().await;
@@ -241,8 +237,8 @@ impl BrokerManager {
     /// Wait for all expected collectors to be ready within the given timeout.
     ///
     /// This method polls the readiness tracker at intervals until all collectors
-    /// are ready or the timeout expires. If the timeout expires, the startup is
-    /// marked as failed.
+    /// are ready or the timeout expires. If the timeout expires, the agent stops
+    /// expecting the collectors still pending, so it can start without them.
     ///
     /// # Arguments
     ///
@@ -252,7 +248,7 @@ impl BrokerManager {
     /// # Returns
     ///
     /// * `Ok(true)` - All collectors are ready
-    /// * `Ok(false)` - Timeout expired before all collectors were ready (startup marked as failed)
+    /// * `Ok(false)` - Timeout expired before all collectors were ready (the pending ones are no longer expected)
     #[allow(dead_code)]
     pub async fn wait_for_collectors_ready(
         &self,
@@ -277,20 +273,18 @@ impl BrokerManager {
             // Check if we've timed out
             let elapsed = start.elapsed();
             if elapsed >= timeout {
-                let pending = self.pending_collectors().await;
-                warn!(
+                // One missing collector must not take the agent down.
+                let dropped = self
+                    .readiness_tracker
+                    .write()
+                    .await
+                    .stop_expecting_pending();
+                // An error, so a default log level shows which collectors are not monitoring.
+                error!(
                     timeout_secs = timeout.as_secs(),
-                    pending_collectors = ?pending,
-                    "Startup timeout expired waiting for collectors"
+                    collectors = ?dropped,
+                    "Startup timeout expired; continuing without these collectors"
                 );
-
-                // Mark startup as failed
-                self.mark_startup_failed(format!(
-                    "Timeout after {} seconds waiting for collectors: {:?}",
-                    timeout.as_secs(),
-                    pending
-                ))
-                .await;
 
                 return Ok(false);
             }
@@ -307,40 +301,6 @@ impl BrokerManager {
             // Wait before polling again
             tokio::time::sleep(poll_interval).await;
         }
-    }
-
-    /// Drop privileges after all collectors have registered and reported ready.
-    ///
-    /// This method is a stub that will be implemented with platform-specific
-    /// privilege dropping logic in the future. Currently it just logs that
-    /// privilege dropping would occur.
-    ///
-    /// # Platform-specific behavior (future)
-    ///
-    /// - **Unix**: Drop to a non-root user (e.g., `daemoneye`)
-    /// - **Windows**: Reduce process token privileges
-    /// - **macOS**: Drop supplementary groups and effective UID
-    ///
-    /// # Safety
-    ///
-    /// This should only be called after all collectors have been spawned and
-    /// have completed their privileged initialization (e.g., binding to
-    /// privileged ports, accessing protected resources).
-    #[allow(dead_code)]
-    #[allow(clippy::unused_self)] // Stub: the real implementation will read manager state
-    pub fn drop_privileges(&self) -> impl Future<Output = Result<()>> {
-        info!("Privilege dropping requested (stub - not yet implemented)");
-
-        // Future implementation will:
-        // 1. Check if running as root/elevated
-        // 2. Drop supplementary groups
-        // 3. Set effective UID/GID to unprivileged user
-        // 4. Verify privileges were dropped successfully
-
-        // For now, just log and succeed
-        debug!("Privilege dropping is not implemented - running with current privileges");
-
-        std::future::ready(Ok(()))
     }
 
     /// Get the default startup timeout from the collectors configuration.

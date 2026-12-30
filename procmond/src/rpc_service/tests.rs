@@ -198,7 +198,6 @@ async fn test_build_config_from_changes() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -226,7 +225,6 @@ async fn test_build_config_rejects_overflow_max_events_in_flight() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -243,7 +241,6 @@ async fn test_build_config_rejects_overflow_max_processes() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -628,7 +625,6 @@ async fn test_config_update_validate_only() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: true, // Only validate, don't apply
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -669,7 +665,6 @@ async fn test_config_update_applies_changes() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -707,7 +702,7 @@ async fn test_config_update_applies_changes() {
 }
 
 #[tokio::test]
-async fn test_config_update_unknown_key_ignored() {
+async fn test_config_update_unknown_key_is_rejected() {
     let mut changes = HashMap::new();
     changes.insert("unknown_field".to_string(), serde_json::json!("value"));
     changes.insert(
@@ -719,18 +714,13 @@ async fn test_config_update_unknown_key_ignored() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
-    // Should not error, just log warning and ignore unknown key
-    let config = RpcServiceHandler::build_config_from_changes(&config_request)
-        .expect("Should succeed with unknown key");
+    let error = RpcServiceHandler::build_config_from_changes(&config_request)
+        .expect_err("an unknown key must not report success");
 
-    assert_eq!(
-        config.base_config.collection_interval,
-        Duration::from_secs(30)
-    );
+    assert!(error.to_string().contains("unknown_field"), "{error}");
 }
 
 #[tokio::test]
@@ -742,7 +732,6 @@ async fn test_config_update_max_events_in_flight() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -765,7 +754,6 @@ async fn test_config_update_max_events_in_flight_exceeds_limit() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -788,7 +776,6 @@ async fn test_config_update_max_processes_exceeds_limit() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -1195,7 +1182,6 @@ async fn test_stats_increment_on_config_update_success() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -1431,7 +1417,6 @@ async fn test_config_update_actor_error() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 

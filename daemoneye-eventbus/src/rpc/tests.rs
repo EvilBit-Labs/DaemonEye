@@ -59,7 +59,7 @@ fn test_rpc_request_creation() {
 
 #[test]
 fn test_lifecycle_request_creation() {
-    let lifecycle_req = CollectorLifecycleRequest::start("procmond", None);
+    let lifecycle_req = CollectorLifecycleRequest::start("procmond");
     assert_eq!(lifecycle_req.collector_id, "procmond");
     assert_eq!(lifecycle_req.collector_type, "procmond");
     assert_eq!(lifecycle_req.startup_timeout_ms, Some(30000));

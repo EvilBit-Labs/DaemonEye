@@ -13,8 +13,12 @@
 )]
 
 use daemoneye_agent::broker_manager::BrokerManager;
+#[cfg(unix)]
+use daemoneye_agent::{LifecycleUnavailable, RecoveryAction, RecoveryResult, execute_recovery};
 use daemoneye_lib::config::BrokerConfig;
+#[cfg(not(unix))]
 use std::sync::Arc;
+#[cfg(not(unix))]
 use std::time::Duration;
 use tempfile::TempDir;
 
@@ -86,13 +90,6 @@ async fn test_rpc_lifecycle_operations() -> anyhow::Result<()> {
     let collector_id = "test-collector";
     let _client = manager.create_rpc_client(collector_id).await?;
 
-    // Verify methods are available
-    // In a full integration test, we would:
-    // 1. Start a collector with RPC server
-    // 2. Call start_collector_rpc and verify response
-    // 3. Call stop_collector_rpc and verify collector shuts down
-    // 4. Call restart_collector_rpc and verify collector restarts
-
     Ok(())
 }
 
@@ -102,14 +99,14 @@ async fn test_graceful_shutdown_coordination() -> anyhow::Result<()> {
 
     // No sleep needed: manager.start() fully initializes the broker.
 
-    // Test that shutdown sends RPC calls before falling back to signals
-    // This is tested via the shutdown method which now includes RPC calls
+    // Shutdown succeeds with no collector attached, on every platform.
 
     manager.shutdown().await?;
 
     Ok(())
 }
 
+#[cfg(not(unix))]
 #[tokio::test]
 async fn test_rpc_failure_and_fallback() -> anyhow::Result<()> {
     let (_temp_dir, manager) = setup_test_broker_and_agent().await?;
@@ -139,6 +136,44 @@ async fn test_rpc_failure_and_fallback() -> anyhow::Result<()> {
         error_msg
     );
 
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_unix_agent_refuses_to_start_stop_or_restart_a_collector() -> anyhow::Result<()> {
+    let (_temp_dir, manager) = setup_test_broker_and_agent().await?;
+
+    for result in [
+        manager.start_collector_rpc("procmond").await,
+        manager.stop_collector_rpc("procmond", true).await,
+        manager.stop_collector_rpc("procmond", false).await,
+        manager.restart_collector_rpc("procmond").await,
+    ] {
+        let error = result.expect_err("a Unix agent controls no collector process");
+        assert!(
+            error.downcast_ref::<LifecycleUnavailable>().is_some(),
+            "{error}"
+        );
+    }
+    // No RPC client was opened, so nothing was sent to the collector.
+    assert_eq!(
+        manager.list_registered_collector_ids().await,
+        Vec::<String>::new()
+    );
+
+    // Recovery escalates from force kill to restart, and neither is available.
+    let recovery = execute_recovery(&manager, "procmond", RecoveryAction::ForceKill).await;
+    assert!(
+        matches!(
+            &recovery,
+            RecoveryResult::Failed { action: RecoveryAction::Restart, error, .. }
+                if error.ends_with(&LifecycleUnavailable.to_string())
+        ),
+        "{recovery:?}"
+    );
+
+    manager.shutdown().await?;
     Ok(())
 }
 
@@ -176,6 +211,7 @@ async fn test_concurrent_rpc_operations() -> anyhow::Result<()> {
 /// Note: This test is skipped in CI due to timing sensitivity and potential deadlocks
 /// with cross-process RPC coordination. The test requires proper RPC server setup
 /// in the collector which may not complete within test timeouts.
+#[cfg(not(unix))]
 #[tokio::test]
 #[ignore = "Flaky cross-process RPC test - skipped in CI"]
 async fn test_cross_process_rpc_workflow() -> anyhow::Result<()> {

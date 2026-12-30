@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 use thiserror::Error;
 use tokio::sync::RwLock;
 use tracing::{error, warn};
@@ -242,7 +242,6 @@ impl Default for DefaultRegistrationProvider {
 #[derive(Debug)]
 pub(super) struct DefaultConfigProvider {
     pub(super) config_manager: Arc<ConfigManager>,
-    pub(super) process_manager: Arc<CollectorProcessManager>,
     pub(super) broker: Option<Arc<DaemoneyeBroker>>,
 }
 
@@ -277,28 +276,13 @@ impl ConfigProvider for DefaultConfigProvider {
             return Ok(ConfigUpdateResult {
                 version: snapshot.version,
                 changed_fields: Vec::new(),
-                restart_performed: false,
                 timestamp: SystemTime::now(),
             });
         }
 
-        let restart_needed = ConfigManager::requires_restart(&current, &snapshot.config);
         let changed_fields = ConfigManager::get_changed_fields(&current, &snapshot.config);
 
-        if restart_needed {
-            let restart_timeout = Duration::from_secs(30);
-            // Propagate PM errors as config errors? Keep separate; here we bubble via panic? No, map later at service.
-            if let Err(e) = self
-                .process_manager
-                .restart_collector(collector_id, restart_timeout)
-                .await
-            {
-                // Surface as validation-like failure to preserve existing mapping category
-                return Err(ConfigManagerError::PersistenceFailed(format!(
-                    "Failed to restart collector after config update: {e}"
-                )));
-            }
-        } else if let Some(ref broker) = self.broker {
+        if let Some(ref broker) = self.broker {
             // Publish hot-reload notification
             let topic = format!("control.collector.config.{collector_id}");
             let notification = ConfigChangeNotification {
@@ -337,7 +321,6 @@ impl ConfigProvider for DefaultConfigProvider {
         Ok(ConfigUpdateResult {
             version: snapshot.version,
             changed_fields,
-            restart_performed: restart_needed,
             timestamp: SystemTime::now(),
         })
     }

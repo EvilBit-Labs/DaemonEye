@@ -198,12 +198,15 @@ impl ConfigProvider for CollectorConfigProvider {
             ));
         }
 
-        // For now, return a no-op result
-        // In a full implementation, this would update the collector configuration
+        // This provider applies nothing, so it must not report a change as made.
+        if let Some(key) = changes.keys().min() {
+            return Err(daemoneye_eventbus::ConfigManagerError::ValidationFailed(
+                format!("this collector accepts no configuration change: {key}"),
+            ));
+        }
         Ok(ConfigUpdateResult {
             version: 1,
-            changed_fields: changes.keys().cloned().collect(),
-            restart_performed: false,
+            changed_fields: Vec::new(),
             timestamp: SystemTime::now(),
         })
     }

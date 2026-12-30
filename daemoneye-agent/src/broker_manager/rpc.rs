@@ -4,11 +4,13 @@ use super::BrokerManager;
 use crate::collector_registry::{CollectorRegistry, RegistryError};
 use anyhow::{Context, Result};
 use daemoneye_eventbus::rpc::{
-    CollectorLifecycleRequest, CollectorOperation, CollectorRpcClient, ComponentHealth,
-    ConfigProvider, ConfigUpdateResult, DeregistrationRequest, HealthCheckData, HealthProvider,
-    HealthStatus, RegistrationError, RegistrationProvider, RegistrationRequest,
-    RegistrationResponse, RpcPayload, RpcRequest, RpcStatus, ShutdownRequest, ShutdownType,
+    CollectorOperation, CollectorRpcClient, ConfigProvider, ConfigUpdateResult,
+    DeregistrationRequest, HealthCheckData, HealthProvider, RegistrationError,
+    RegistrationProvider, RegistrationRequest, RegistrationResponse, RpcPayload, RpcRequest,
+    RpcStatus,
 };
+#[cfg(not(unix))]
+use daemoneye_eventbus::rpc::{ComponentHealth, HealthStatus};
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::{info, warn};
@@ -92,93 +94,6 @@ impl BrokerManager {
         }
 
         Ok(stored)
-    }
-
-    /// Start a collector via RPC
-    #[allow(dead_code)]
-    pub async fn start_collector_rpc(&self, collector_id: &str) -> Result<()> {
-        let client = self.get_rpc_client(collector_id).await?;
-        let lifecycle_request = CollectorLifecycleRequest::start(collector_id, None);
-        let request = RpcRequest::lifecycle(
-            client.client_id.clone(),
-            client.target_topic.clone(),
-            CollectorOperation::Start,
-            lifecycle_request,
-            Duration::from_secs(30),
-        );
-
-        let response = client.call(request, Duration::from_secs(30)).await?;
-        if response.status != RpcStatus::Success {
-            anyhow::bail!("Start RPC failed: {:?}", response.error_details);
-        }
-
-        info!(collector_id = %collector_id, "Collector started via RPC");
-        Ok(())
-    }
-
-    /// Stop a collector via RPC
-    pub async fn stop_collector_rpc(&self, collector_id: &str, graceful: bool) -> Result<()> {
-        let client = self.get_rpc_client(collector_id).await?;
-
-        if graceful {
-            let shutdown_request = ShutdownRequest {
-                collector_id: collector_id.to_owned(),
-                shutdown_type: ShutdownType::Graceful,
-                graceful_timeout_ms: 5000,
-                force_after_timeout: true,
-                reason: Some("Agent-initiated graceful shutdown".to_owned()),
-            };
-            let request = RpcRequest::shutdown(
-                client.client_id.clone(),
-                client.target_topic.clone(),
-                shutdown_request,
-                Duration::from_secs(5),
-            );
-
-            let response = client.call(request, Duration::from_secs(5)).await?;
-            if response.status != RpcStatus::Success {
-                anyhow::bail!("Graceful shutdown RPC failed: {:?}", response.error_details);
-            }
-        } else {
-            let lifecycle_request = CollectorLifecycleRequest::stop(collector_id);
-            let request = RpcRequest::lifecycle(
-                client.client_id.clone(),
-                client.target_topic.clone(),
-                CollectorOperation::Stop,
-                lifecycle_request,
-                Duration::from_secs(5),
-            );
-
-            let response = client.call(request, Duration::from_secs(5)).await?;
-            if response.status != RpcStatus::Success {
-                anyhow::bail!("Stop RPC failed: {:?}", response.error_details);
-            }
-        }
-
-        info!(collector_id = %collector_id, graceful = graceful, "Collector stopped via RPC");
-        Ok(())
-    }
-
-    /// Restart a collector via RPC
-    #[allow(dead_code)]
-    pub async fn restart_collector_rpc(&self, collector_id: &str) -> Result<()> {
-        let client = self.get_rpc_client(collector_id).await?;
-        let lifecycle_request = CollectorLifecycleRequest::restart(collector_id, None);
-        let request = RpcRequest::lifecycle(
-            client.client_id.clone(),
-            client.target_topic.clone(),
-            CollectorOperation::Restart,
-            lifecycle_request,
-            Duration::from_secs(30),
-        );
-
-        let response = client.call(request, Duration::from_secs(30)).await?;
-        if response.status != RpcStatus::Success {
-            anyhow::bail!("Restart RPC failed: {:?}", response.error_details);
-        }
-
-        info!(collector_id = %collector_id, "Collector restarted via RPC");
-        Ok(())
     }
 
     /// Perform health check via RPC
@@ -267,6 +182,23 @@ impl BrokerManager {
 // RPC Provider trait implementations
 // -------------------------------
 
+/// A Unix agent manages no collector process, so it has none to report on.
+#[cfg(unix)]
+#[async_trait::async_trait]
+impl HealthProvider for BrokerManager {
+    async fn get_collector_health(
+        &self,
+        collector_id: &str,
+    ) -> std::result::Result<HealthCheckData, daemoneye_eventbus::ProcessManagerError> {
+        Err(
+            daemoneye_eventbus::ProcessManagerError::PlatformNotSupported(format!(
+                "the agent manages no collector process on Unix, so it cannot report on {collector_id}"
+            )),
+        )
+    }
+}
+
+#[cfg(not(unix))]
 #[async_trait::async_trait]
 impl HealthProvider for BrokerManager {
     async fn get_collector_health(
@@ -421,28 +353,15 @@ impl ConfigProvider for BrokerManager {
             return Ok(ConfigUpdateResult {
                 version: snapshot.version,
                 changed_fields: Vec::new(),
-                restart_performed: false,
                 timestamp: std::time::SystemTime::now(),
             });
         }
 
-        let restart_needed =
-            daemoneye_eventbus::ConfigManager::requires_restart(&current, &snapshot.config);
         let changed_fields =
             daemoneye_eventbus::ConfigManager::get_changed_fields(&current, &snapshot.config);
 
-        if restart_needed {
-            let restart_timeout = Duration::from_secs(30);
-            self.process_manager
-                .restart_collector(collector_id, restart_timeout)
-                .await
-                .map_err(|e| {
-                    daemoneye_eventbus::ConfigManagerError::PersistenceFailed(format!(
-                        "Failed to restart collector after config update: {e}"
-                    ))
-                })?;
-        } else {
-            // Publish hot-reload notification if broker is present
+        // Publish hot-reload notification if broker is present
+        {
             let broker_guard = self.broker.read().await;
             if let Some(broker) = broker_guard.as_ref() {
                 let topic = format!("control.collector.config.{collector_id}");
@@ -483,7 +402,6 @@ impl ConfigProvider for BrokerManager {
         Ok(ConfigUpdateResult {
             version: snapshot.version,
             changed_fields,
-            restart_performed: restart_needed,
             timestamp: std::time::SystemTime::now(),
         })
     }
@@ -527,14 +445,24 @@ impl RegistrationProvider for BrokerManager {
             // Registration indicates the collector has completed its initialization
             let all_ready = self.mark_collector_ready(&request.collector_id).await;
 
-            // Check if we should transition to Ready state
-            if all_ready {
-                let current_state = self.agent_state().await;
-                if matches!(current_state, super::state::AgentState::Loading) {
+            match self.agent_state().await {
+                super::state::AgentState::Loading if all_ready => {
                     info!("All expected collectors are ready, agent can transition to Ready state");
-                    // Note: The actual transition is triggered by main.rs or startup coordination
-                    // to ensure proper privilege dropping and other startup steps
                 }
+                // The startup broadcast is sent once, so a collector that registers later would idle.
+                super::state::AgentState::SteadyState => {
+                    if let Err(e) = self.broadcast_begin_monitoring().await {
+                        warn!(
+                            collector_id = %request.collector_id,
+                            error = %e,
+                            "Failed to send 'begin monitoring' to a collector that registered late"
+                        );
+                    }
+                }
+                super::state::AgentState::Loading
+                | super::state::AgentState::Ready
+                | super::state::AgentState::StartupFailed { .. }
+                | super::state::AgentState::ShuttingDown => {}
             }
         }
 
@@ -581,6 +509,7 @@ impl RegistrationProvider for BrokerManager {
 /// Compute worst-of aggregation across component health statuses.
 /// Returns Unhealthy if any component is Unhealthy, else Degraded if any is Degraded,
 /// else Healthy if any is Healthy, else Unknown.
+#[cfg(not(unix))]
 fn aggregate_worst_of<I: Iterator<Item = HealthStatus>>(iter: I) -> HealthStatus {
     let mut has_healthy = false;
     let mut has_degraded = false;

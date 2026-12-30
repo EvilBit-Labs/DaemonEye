@@ -237,7 +237,7 @@ async fn test_collector_start_lifecycle() {
     let mut service = TestRpcService::new();
 
     // Create start request
-    let lifecycle_req = CollectorLifecycleRequest::start("test-collector", None);
+    let lifecycle_req = CollectorLifecycleRequest::start("test-collector");
     let request = RpcRequest::lifecycle(
         "test-client".to_string(),
         "control.collector.test-collector".to_string(),
@@ -389,7 +389,6 @@ async fn test_configuration_update_request() {
         collector_id: "test-collector".to_string(),
         config_changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -612,7 +611,6 @@ async fn test_config_validate_only_via_rpc() {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: true,
-            restart_required: false,
             rollback_on_failure: true,
         },
         Duration::from_secs(2),
@@ -698,7 +696,6 @@ async fn test_hot_reload_notification_published() {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false,
             rollback_on_failure: true,
         },
         Duration::from_secs(2),
@@ -719,27 +716,22 @@ async fn test_hot_reload_notification_published() {
     assert!(got, "Expected hot-reload notification to be published");
 }
 
+#[cfg(unix)] // launches a shell script
 #[tokio::test]
-#[ignore = "Flaky test - timing sensitive temp directory cleanup during process restart"]
-async fn test_config_change_triggers_restart_path() {
+async fn test_config_change_naming_launch_parameter_is_rejected() {
     use tempfile::TempDir;
 
-    // Prepare a valid config directory and start a collector so restart can succeed
+    // Prepare a valid config directory and start a collector
     let temp_dir = TempDir::new().unwrap();
     let collector_id = "rpc-restart";
     let bin_path = temp_dir.path().join("bin.sh");
     // Create a simple shell script that sleeps to simulate running
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::write(&bin_path, b"#!/bin/sh\nsleep 5\n").unwrap();
         let mut perms = std::fs::metadata(&bin_path).unwrap().permissions();
         perms.set_mode(0o755);
         std::fs::set_permissions(&bin_path, perms).unwrap();
-    }
-    #[cfg(windows)]
-    {
-        std::fs::write(&bin_path, b"@echo off\n timeout /t 5 /nobreak > nul\n").unwrap();
     }
 
     let cfg_file = CollectorConfig {
@@ -756,7 +748,7 @@ async fn test_config_change_triggers_restart_path() {
     };
     let pm = CollectorProcessManager::new(pm_cfg.clone());
 
-    // Start the collector so restart has a target
+    // Start the collector whose PID must not change
     let cc = CollectorConfig {
         binary_path: std::path::PathBuf::from(&bin_path),
         args: vec![],
@@ -791,7 +783,7 @@ async fn test_config_change_triggers_restart_path() {
         None,
     );
 
-    // Apply a change that requires restart (args)
+    // A launch parameter cannot be changed, so nothing restarts
     let mut changes = std::collections::HashMap::new();
     changes.insert("args".to_string(), serde_json::json!(vec!["--foo"]));
     let req = RpcRequest::config_update(
@@ -801,25 +793,27 @@ async fn test_config_change_triggers_restart_path() {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false, // rely on requires_restart
             rollback_on_failure: true,
         },
         Duration::from_secs(5),
     );
 
+    let pid = pm.get_collector_status(collector_id).await.unwrap().pid;
+
     let resp = service.handle_request(req).await;
-    assert_eq!(resp.status, RpcStatus::Success);
-    // Verify collector still exists after restart path
-    let status = pm.get_collector_status(collector_id).await.unwrap();
     assert_eq!(
-        status.state,
-        daemoneye_eventbus::process_manager::CollectorState::Running
+        resp.error_details.expect("rejected").code,
+        "LAUNCH_PARAMETER_REJECTED"
+    );
+    assert_eq!(
+        pm.get_collector_status(collector_id).await.unwrap().pid,
+        pid
     );
 }
 
 #[tokio::test]
 async fn test_rpc_request_serialization() {
-    let lifecycle_req = CollectorLifecycleRequest::start("test-collector", None);
+    let lifecycle_req = CollectorLifecycleRequest::start("test-collector");
     let request = RpcRequest::lifecycle(
         "test-client".to_string(),
         "control.collector.test-collector".to_string(),
@@ -1144,7 +1138,7 @@ async fn test_rpc_call_with_lifecycle_operation() -> Result<()> {
     // No sleep needed: setup_test_service_handler subscribes before returning.
 
     // Create start request
-    let lifecycle_request = CollectorLifecycleRequest::start("test-collector", None);
+    let lifecycle_request = CollectorLifecycleRequest::start("test-collector");
     let request = RpcRequest::lifecycle(
         client.client_id.clone(),
         "control.collector.test".to_string(),
@@ -1501,9 +1495,6 @@ async fn test_rpc_start_collector_with_process_manager() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: Some(HashMap::new()),
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: Some(10000),
     };
@@ -1651,9 +1642,6 @@ async fn test_rpc_restart_collector_with_process_manager() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: Some(HashMap::new()),
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: Some(15000),
     };
@@ -1867,9 +1855,6 @@ async fn test_rpc_pause_collector_with_process_manager() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: Some(HashMap::new()),
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: Some(5000),
     };
@@ -1954,9 +1939,6 @@ async fn test_rpc_resume_collector_with_process_manager() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: Some(HashMap::new()),
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: Some(5000),
     };
@@ -2035,9 +2017,6 @@ async fn test_rpc_pause_not_supported_windows() -> Result<()> {
     let lifecycle_req = CollectorLifecycleRequest {
         collector_id: "test-1".to_string(),
         collector_type: "test-collector".to_string(),
-        config_overrides: None,
-        environment: None,
-        working_directory: None,
         resource_limits: None,
         startup_timeout_ms: None,
     };
@@ -2061,122 +2040,6 @@ async fn test_rpc_pause_not_supported_windows() -> Result<()> {
     // Cleanup
     let _ = process_manager
         .stop_collector("test-1", false, Duration::from_secs(2))
-        .await;
-
-    Ok(())
-}
-
-/// Test that config update requiring restart changes PID
-#[tokio::test]
-#[ignore = "Flaky test - timing sensitive process restart under concurrent test execution"]
-async fn test_restart_required_changes_pid() -> Result<()> {
-    use daemoneye_eventbus::process_manager::{
-        CollectorConfig, CollectorProcessManager, ProcessManagerConfig,
-    };
-    use tempfile::TempDir;
-
-    let temp_dir = TempDir::new().unwrap();
-    let collector_id = "test-restart-pid";
-
-    // Create executable script
-    let bin_path = temp_dir.path().join("bin.sh");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(&bin_path, b"#!/bin/sh\nsleep 10\n").unwrap();
-        let mut perms = std::fs::metadata(&bin_path).unwrap().permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&bin_path, perms).unwrap();
-    }
-    #[cfg(windows)]
-    {
-        std::fs::write(&bin_path, b"@echo off\ntimeout /t 10 /nobreak > nul\n").unwrap();
-    }
-
-    // Write initial config
-    let cfg = CollectorConfig {
-        binary_path: bin_path.clone(),
-        ..Default::default()
-    };
-    let toml = toml::to_string_pretty(&cfg).unwrap();
-    std::fs::write(temp_dir.path().join(format!("{}.toml", collector_id)), toml).unwrap();
-
-    // Create process manager and start collector
-    let pm = CollectorProcessManager::new(ProcessManagerConfig::default());
-    pm.start_collector(collector_id, "test", cfg.clone())
-        .await
-        .expect("Failed to start collector");
-
-    // Intentional: the OS process needs time to reach a running state before
-    // querying its PID. No channel-based alternative is available here.
-    tokio::time::sleep(Duration::from_millis(500)).await;
-
-    // Get initial PID
-    let initial_status = pm
-        .get_collector_status(collector_id)
-        .await
-        .expect("Failed to get collector status");
-    let initial_pid = initial_status.pid;
-
-    // Create service with config manager
-    let cm = Arc::new(daemoneye_eventbus::ConfigManager::new(
-        temp_dir.path().to_path_buf(),
-    ));
-    let capabilities = ServiceCapabilities {
-        operations: vec![CollectorOperation::UpdateConfig],
-        max_concurrent_requests: 10,
-        timeout_limits: TimeoutLimits {
-            min_timeout_ms: 1000,
-            max_timeout_ms: 300000,
-            default_timeout_ms: 30000,
-        },
-        supported_collectors: vec![],
-    };
-    let service = CollectorRpcService::with_config_manager(
-        "test-service".to_string(),
-        capabilities,
-        pm.clone(),
-        &cm,
-        None,
-    );
-
-    // Apply config change that requires restart (args)
-    let mut changes = HashMap::new();
-    changes.insert("args".to_string(), serde_json::json!(vec!["--test"]));
-
-    let request = RpcRequest::config_update(
-        "test-client".to_string(),
-        format!("control.config.{}", collector_id),
-        ConfigUpdateRequest {
-            collector_id: collector_id.to_string(),
-            config_changes: changes,
-            validate_only: false,
-            restart_required: false, // will be detected
-            rollback_on_failure: true,
-        },
-        Duration::from_secs(10),
-    );
-
-    let response = service.handle_request(request).await;
-    assert_eq!(response.status, RpcStatus::Success);
-
-    // Intentional: the OS process manager needs time to kill the old process,
-    // spawn the replacement, and update its internal state. No channel available.
-    tokio::time::sleep(Duration::from_secs(1)).await;
-
-    // Get new PID
-    let new_status = pm
-        .get_collector_status(collector_id)
-        .await
-        .expect("Failed to get new collector status");
-    let new_pid = new_status.pid;
-
-    // Verify PID changed
-    assert_ne!(initial_pid, new_pid, "PID should change after restart");
-
-    // Cleanup
-    let _ = pm
-        .stop_collector(collector_id, false, Duration::from_secs(2))
         .await;
 
     Ok(())
@@ -2281,7 +2144,6 @@ async fn test_hot_reload_notification_and_pid_stable() -> Result<()> {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false,
             rollback_on_failure: true,
         },
         Duration::from_secs(5),
@@ -2400,7 +2262,6 @@ async fn test_config_update_rollback_on_failure() -> Result<()> {
             collector_id: collector_id.to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false,
             rollback_on_failure: true,
         },
         Duration::from_secs(5),

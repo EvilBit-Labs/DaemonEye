@@ -27,7 +27,7 @@ Status: Planned (#103)
 The operator installs DaemonEye as a supervised OS service and confirms it is healthy. Service control is on `daemoneye-agent` (`--install`, `--start`, `--status`, `--stop`, `--uninstall`). `daemoneye-cli service` (#91) is to offer the same actions over agent IPC, so it can only act while the agent is running.
 
 1. **Install**, optionally pointing at a configuration file. DaemonEye validates the configuration and privileges, registers the service and reports the resolved install paths.
-2. **Start** brings up the agent and the collector. The agent may be elevated only for service setup and for spawning procmond. It drops to a non-root identity before broker steady state and collection, and a failed drop aborts startup. procmond drops to its minimal retained privileges and logs what it kept.
+2. **Start** brings up the agent and the collector. On Unix a root watchdog is to launch the agent under a non-root account and the collector as root ([ADR-0019](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0019-the-agent-refuses-root-and-a-watchdog-launches-it.md)); the agent itself launches nothing and refuses to start as root or elevated. procmond drops to its minimal retained privileges and logs what it kept.
 3. **Status** shows each component's state (running, degraded, stopped), uptime, and whether monitoring has reached steady state. The console health view shows the same.
 4. **Stop** drains in-flight work and shuts down. **Uninstall** removes the service and reports what it cleaned up.
 
@@ -40,9 +40,9 @@ event store      ok         —        4,812 processes
 overall          ● healthy
 ```
 
-A failed install or start gives an actionable error (missing privilege, bad configuration path) and a non-zero exit. procmond is to record its privilege changes in its audit ledger. The agent does not write that ledger ([ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md)), and how the agent's privilege drop gets recorded is an open question tracked in #193.
+A failed install or start gives an actionable error (missing privilege, bad configuration path) and a non-zero exit. procmond is to record its privilege changes in its audit ledger. The agent does not write that ledger ([ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md)), and `procmond` recording the agent's identity there is planned (#193).
 
-What exists today: the agent runs in the foreground and shuts down on Ctrl+C. It has no service flags, and its privilege drop is a stub that leaves it running with the privileges it started with (#193). procmond records the privileges it detects in the ledger but drops none.
+What exists today: you create the state directories by hand and start the agent as a non-root account and `procmond` as root ([Getting Started](getting-started.md#run-the-binaries)). The agent runs in the foreground, shuts down on Ctrl+C and has no service flags. It refuses to start as root or elevated. The watchdog is not built (#193), and on Unix the agent admits no collector. `procmond` records the privileges it detects in the ledger but drops none.
 
 ## Author and manage detection rules
 

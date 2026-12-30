@@ -16,7 +16,7 @@ DaemonEye is in pre-1.0 development, so security updates target the latest 0.1.x
 The design, its limits and what is still planned are in [docs/src/security.md](docs/src/security.md). In brief:
 
 - DaemonEye is three binaries (`procmond`, `daemoneye-agent`, `daemoneye-cli`) and four library crates (`daemoneye-lib`, `collector-core`, `daemoneye-eventbus`, `daemoneye-sinks`).
-- Privilege dropping is not built: `procmond` only detects its privileges, and the agent's drop is a stub.
+- Privilege dropping is not built: `procmond` only detects its privileges. `daemoneye-agent` refuses to start as root or elevated and never changes its identity.
 - No component listens on a network port. Alert delivery is outbound-only.
 - Detection rules are restricted SQL, validated when loaded and executed with only the allowed functions.
 - The `procmond` audit ledger is local evidence of alteration, not proof of integrity.
@@ -59,7 +59,7 @@ If we decline, we will explain why and point you to a more appropriate reporting
 
 ### For Operators
 
-- Run with the minimum privileges DaemonEye needs. No component requests or drops privileges itself, so each runs with what you start it with.
+- Run `daemoneye-agent` and `daemoneye-cli` under a dedicated non-root account and `procmond` with only the privileges it needs. No component requests or drops privileges itself.
 - Protect the audit ledger and its key file. See the [ledger's limits](docs/src/security.md#audit-ledger); there is no operator command to verify it yet.
 - Keep DaemonEye updated. Advisories are published in the channels listed below.
 

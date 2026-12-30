@@ -37,24 +37,25 @@ just run-daemoneye-cli --help
 
 Logging is controlled by the `RUST_LOG` environment variable. Without it only errors are printed. The `--log-level` flag on `procmond` and `daemoneye-agent` does not change the log filter.
 
-The default paths are under `/var/lib/daemoneye` and `/var/run/daemoneye`, so on Linux and macOS the daemons need root. The commands below are for those platforms.
-
-`procmond` and the agent both default to `--database /var/lib/daemoneye/processes.db` ([#429](https://github.com/EvilBit-Labs/DaemonEye/issues/429)). Give them different files. The agent takes its database path only from `--database` and ignores `database.path` in the configuration ([#428](https://github.com/EvilBit-Labs/DaemonEye/issues/428)).
+The agent refuses to run as root or elevated; `procmond` needs root to see every process. The commands below are for Linux and macOS, where the default paths are under `/var/lib/daemoneye`. A root watchdog that creates these directories and launches both daemons is planned ([#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193)). Until it exists, create the directories by hand. The agent's account here is your own login; on a real host use a dedicated non-root account.
 
 ```bash
-sudo mkdir -p /var/lib/daemoneye/procmond /var/run/daemoneye
-sudo chmod 700 /var/run/daemoneye
+sudo install -d -o root -m 755 /var/lib/daemoneye
+sudo install -d -o "$(id -un)" -m 700 /var/lib/daemoneye/agent
+sudo install -d -o root -m 700 /var/lib/daemoneye/collectors
 ```
+
+The agent takes its database path only from `--database` and ignores `database.path` in the configuration ([#428](https://github.com/EvilBit-Labs/DaemonEye/issues/428)).
 
 ### daemoneye-agent
 
+Run it without `sudo`:
+
 ```bash
-sudo env RUST_LOG=info \
-  DAEMONEYE_AGENT_BROKER__SOCKET_PATH=/var/run/daemoneye/eventbus.sock \
-  ./target/debug/daemoneye-agent --database /var/lib/daemoneye/agent.db
+RUST_LOG=info ./target/debug/daemoneye-agent
 ```
 
-The agent opens its event store, starts the event bus broker and the CLI IPC socket (`/var/run/daemoneye/agent-cli.sock`), loads any rules already in the store, starts alert delivery and prints `daemoneye-agent started successfully`. Then it asks `procmond` for processes every 30 seconds until you press Ctrl+C. It does not start `procmond` itself. Its event bus broker accepts local connections without authentication ([#432](https://github.com/EvilBit-Labs/DaemonEye/issues/432)).
+The agent opens its event store, starts the event bus broker and the CLI IPC socket (`/var/lib/daemoneye/agent/agent-cli.sock`), loads any rules already in the store, starts alert delivery and prints `daemoneye-agent started successfully`. Then it asks `procmond` for processes every 30 seconds until you press Ctrl+C. It does not start `procmond` itself. Its event bus broker accepts local connections without authentication ([#432](https://github.com/EvilBit-Labs/DaemonEye/issues/432)).
 
 ### procmond
 
@@ -62,13 +63,13 @@ In a second terminal, point `procmond` at the agent's broker socket:
 
 ```bash
 sudo env RUST_LOG=info \
-  DAEMONEYE_BROKER_SOCKET=/var/run/daemoneye/eventbus.sock \
-  ./target/debug/procmond --database /var/lib/daemoneye/procmond/procmond.db
+  DAEMONEYE_BROKER_SOCKET=/var/lib/daemoneye/agent/daemoneye-eventbus.sock \
+  ./target/debug/procmond
 ```
 
 `procmond` opens the [audit ledger](./security.md) and records a registration, but sends nothing to the agent: that request is not wired yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). It then waits up to 60 seconds for the agent's begin-monitoring message, which does not reach it for the same reason, and starts collecting. Pass `--standalone` to skip the wait.
 
-The agent cannot yet collect from it: `procmond` does not serve the collection request the agent sends ([#431](https://github.com/EvilBit-Labs/DaemonEye/issues/431)), so expect warnings from the agent and no process records in its store.
+The agent on Unix admits no collector until the watchdog's admission step exists ([#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193)), so it runs without live data from `procmond`. It also cannot yet collect from it: `procmond` does not serve the collection request the agent sends ([#431](https://github.com/EvilBit-Labs/DaemonEye/issues/431)), so expect warnings from the agent and no process records in its store.
 
 Without `DAEMONEYE_BROKER_SOCKET`, `procmond` runs on its own with no audit ledger.
 
@@ -76,8 +77,10 @@ Other `procmond` flags: `--interval` (5 to 3600 seconds, default 30), `--max-pro
 
 ### daemoneye-cli
 
+Run it as the agent's account, not with `sudo`; on Unix it refuses root. It reads the agent's store, `/var/lib/daemoneye/agent/processes.db`, by default. It creates no store and reports a missing one. The running agent holds the store's lock, so stop the agent first.
+
 ```bash
-sudo ./target/debug/daemoneye-cli --database /var/lib/daemoneye/cli.db --format human
+./target/debug/daemoneye-cli --format human
 ```
 
 The CLI is a placeholder. It opens a database file directly, prints record counts that are not implemented yet and so always read zero, then prints a health status line. It has no subcommands and does not talk to the agent. The other format is `json`. Moving the CLI to IPC is [#91](https://github.com/EvilBit-Labs/DaemonEye/issues/91) ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)).
@@ -93,7 +96,7 @@ Settings are applied in this order, later entries overriding earlier ones:
 3. User file: `daemoneye/config.toml` in the platform configuration directory (`~/.config` on Linux, `~/Library/Application Support` on macOS, `%APPDATA%` on Windows)
 4. Environment variables prefixed `PROCMOND_`, `DAEMONEYE_AGENT_` or `DAEMONEYE_CLI_`, with `__` between nested keys
 
-Command-line flags apply on top, per binary. Under `sudo`, the user file and the environment are root's, which is why the commands above pass variables with `sudo env`.
+Command-line flags apply on top, per binary. Under `sudo`, the user file and the environment are root's, which is why the `procmond` command above passes variables with `sudo env`.
 
 Not every setting is read by every binary. `procmond` uses only the `[audit]` section; its interval and database path come from flags. `daemoneye-cli` loads the configuration and uses none of it.
 
@@ -115,11 +118,11 @@ Status: Planned (#423)
 
 #423 covers deployment files and the Windows installer. No issue tracks published downloads or distribution packages. The release workflow exists but has never published a release; see the [release process](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/release-process.md).
 
-### Service install and privilege drop
+### Service install
 
 Status: Planned (#103)
 
-No command installs DaemonEye as a service, and neither daemon drops privileges ([#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193) covers the agent).
+No command installs DaemonEye as a service, and `procmond` does not drop privileges. The agent refuses to run as root or elevated, so a Windows service running as LocalSystem does not start; use a non-administrator account. The Unix watchdog that is to launch both daemons is [#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193).
 
 ### Operator commands
 

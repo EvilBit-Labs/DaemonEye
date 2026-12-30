@@ -8,14 +8,14 @@ Status: Implemented
 
 DaemonEye observes processes on a host and alerts on rules. It does not block, kill, quarantine or isolate anything.
 
-| Concern                                             | What exists against it                                 | Limit                                                                   |
-| --------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
-| A rule used to run arbitrary SQL or reach the host  | Load-time validation and a locked-down executor        | Rules run inside the agent process, with no OS sandbox                  |
-| Remote attack on the monitor                        | No component listens on a network port                 | Enabled alert sinks make outbound connections                           |
-| Another local user reading or injecting IPC traffic | Owner-only socket permissions on Unix                  | The bus has no client authentication; the same user or root can connect |
-| A process posing as a collector                     | Per-spawn token at registration                        | Registration only, not the bus connection                               |
-| Alteration of the record of what `procmond` saw     | Hash-chained Merkle ledger with signed checkpoints     | Root with the signing key can rewrite it                                |
-| Secrets in command lines spreading to third parties | Network sinks omit command lines unless a sink opts in | Stored data is only partly redacted                                     |
+| Concern                                             | What exists against it                                                     | Limit                                                                   |
+| --------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A rule used to run arbitrary SQL or reach the host  | Load-time validation and a locked-down executor                            | Rules run inside the agent process, with no OS sandbox                  |
+| Remote attack on the monitor                        | No component listens on a network port                                     | Enabled alert sinks make outbound connections                           |
+| Another local user reading or injecting IPC traffic | Owner-only socket permissions on Unix                                      | The bus has no client authentication; the same user or root can connect |
+| A process posing as a collector                     | Per-spawn token at registration on Windows; registration is closed on Unix | Registration only, not the bus connection                               |
+| Alteration of the record of what `procmond` saw     | Hash-chained Merkle ledger with signed checkpoints                         | Root with the signing key can rewrite it                                |
+| Secrets in command lines spreading to third parties | Network sinks omit command lines unless a sink opts in                     | Stored data is only partly redacted                                     |
 
 DaemonEye does not defend against a hostile root or Administrator, a compromised kernel, or someone with physical access. It does not encrypt its databases; protect them with file permissions and disk encryption.
 
@@ -35,23 +35,31 @@ Status: Planned (#103)
 
 Requesting enhanced privileges, dropping to a retained set after initialization and recording each change in the ledger are not built.
 
-### Agent privilege drop
+### Agent identity
 
-Status: Planned (#193)
+Status: Implemented
 
-The agent's drop is a stub that reports success without changing identity. Startup continues with whatever privileges the agent has.
+`daemoneye-agent` exits 1 before it touches disk or network when its real or effective user or group is 0, when group 0 is among its supplementary groups, or, on Windows, when its token is elevated or elevation cannot be determined. It never changes its own identity and does not inspect Linux capabilities or saved ids. A Windows service running as LocalSystem, or any elevated start, is therefore refused; run the agent under a non-administrator account. The reasons are in [ADR-0019](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0019-the-agent-refuses-root-and-a-watchdog-launches-it.md).
+
+On Unix the agent launches, stops and restarts no process: those calls return a "not available" error, and it sends collectors nothing at shutdown. On Windows it keeps a process manager that can launch collectors, but nothing starts one yet ([#443](https://github.com/EvilBit-Labs/DaemonEye/issues/443)). On every platform a start-collector request carries no environment, working directory or argument, and the broker rejects a configuration update that names `binary_path`, `args`, `env` or `working_dir` with `LAUNCH_PARAMETER_REJECTED`. A collector refuses a configuration key it does not apply.
+
+### Root watchdog
+
+Status: Planned ([#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193))
+
+A root watchdog is to launch the agent under a non-root account and collectors as root from a root-owned list, restart them and create the state directories. Admission of Unix collectors by a launch secret, `procmond` checking that the broker listener runs as the agent's account, `procmond` recording the agent's identity in the audit ledger and a clean stop on a terminate signal are also planned. Until admission exists, the agent on Unix admits no collector and runs without live data from `procmond` over the broker.
 
 ### Operator CLI
 
 Status: Planned (#91)
 
-The design is that `daemoneye-cli` reaches the agent over IPC only and opens no database ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Today it opens the database file directly and prints statistics, so it needs file access to that database.
+The design is that `daemoneye-cli` reaches the agent over IPC only and opens no database ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md)). Today it opens the database file directly and prints statistics, so it needs file access to that database. On Unix it refuses to run as root and opens only an existing store, so operators run it as the agent's account.
 
 ### Store separation
 
-Status: Planned (#429)
+Status: Implemented
 
-`procmond` writes its ledger and a write-ahead log, and also opens a `--database` file whose default path is the same as the agent's event store. The agent does not read the ledger.
+On Unix the agent's files are under `/var/lib/daemoneye/agent/` and `procmond`'s database, write-ahead log, audit ledger and key are under `/var/lib/daemoneye/collectors/`. With the directory owners described in [Getting Started](getting-started.md), the agent's account cannot replace the ledger or its key. The agent does not read the ledger.
 
 ## IPC trust boundary
 
@@ -61,7 +69,7 @@ Both channels are Unix domain sockets or Windows named pipes. Neither is encrypt
 
 Status: Implemented
 
-The agent serves it on `/var/run/daemoneye/agent-cli.sock` (`\\.\pipe\daemoneye\agent-cli` on Windows). Frames are a length, a CRC32C and a protobuf message, limited to 64 KiB on this server and 8 connections. CRC32C detects corruption; it does not authenticate. On Unix the socket is mode `0600`, and a parent directory the agent creates is `0700`. On Windows neither channel sets a security descriptor on its pipe.
+The agent serves it on `/var/lib/daemoneye/agent/agent-cli.sock` (`\\.\pipe\daemoneye\agent-cli` on Windows). Frames are a length, a CRC32C and a protobuf message, limited to 64 KiB on this server and 8 connections. CRC32C detects corruption; it does not authenticate. On Unix the socket is mode `0600`, and a parent directory the agent creates is `0700`. On Windows neither channel sets a security descriptor on its pipe.
 
 The request handler is a placeholder that returns an empty success ([#91](https://github.com/EvilBit-Labs/DaemonEye/issues/91)).
 
@@ -77,7 +85,7 @@ Client authentication is off: any process that can open the socket can connect (
 
 Status: Implemented
 
-The agent mints a token for each collector it spawns and hands it over in an owner-only file. Registration without the matching token is refused, and if the token store cannot be opened every registration is refused. This is the agent's side; `procmond` does not send its registration request yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). Reserved table names, such as `processes`, can be owned only by the collector identity they are reserved for ([ADR-0010](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0010-reserved-table-names-bind-to-an-authenticated-identity.md)). On Windows the token directory's permissions are inherited and not verified.
+On Windows the agent mints a token for a collector it spawns and hands it over in an owner-only file; no code path spawns one yet ([#443](https://github.com/EvilBit-Labs/DaemonEye/issues/443)). Registration without the matching token is refused, and if the token store cannot be opened every registration is refused. A Unix agent holds no token store and admits no collector. This is the agent's side; `procmond` does not send its registration request yet ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)). Reserved table names, such as `processes`, can be owned only by the collector identity they are reserved for ([ADR-0010](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0010-reserved-table-names-bind-to-an-authenticated-identity.md)). On Windows the token directory's permissions are inherited and not verified.
 
 ## Rule safety
 
@@ -107,7 +115,7 @@ Rules execute inside the agent process. There is no process or operating-system 
 
 Status: Implemented
 
-`procmond` writes a hash-chained RFC 6962 Merkle ledger to its own file (`audit.ledger_path`, default `/var/lib/daemoneye/audit.redb`, mode `0640`). Agent and CLI actions are not ledger entries. Each collection cycle's recorded events and each `procmond` action (start, privileges detected, config update received, executable-hash drift, clean stop, signing key created or failed) is one entry. Every 64 entries, and at clean stop, a checkpoint records the tree root and is Ed25519-signed (`audit.signing_enabled`, default `true`). The key is `<ledger file name>.key` beside the ledger, mode `0400`, created only for an empty ledger and never regenerated. Design record: [ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md).
+`procmond` writes a hash-chained RFC 6962 Merkle ledger to its own file (`audit.ledger_path`, default `/var/lib/daemoneye/collectors/audit.redb` on Unix, mode `0640`). Agent and CLI actions are not ledger entries. Each collection cycle's recorded events and each `procmond` action (start, privileges detected, config update received, executable-hash drift, clean stop, signing key created or failed) is one entry. Every 64 entries, and at clean stop, a checkpoint records the tree root and is Ed25519-signed (`audit.signing_enabled`, default `true`). The key is `<ledger file name>.key` beside the ledger, mode `0400`, created only for an empty ledger and never regenerated. Design record: [ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md).
 
 **What a verified ledger means.** The ledger is local evidence of alteration. Verification reports the first sequence and the check that fails (entry hash, chain link, sequence gap, Merkle root, checkpoint root, checkpoint signature or checkpoint key), and lists every signing key id with any key change or signed-to-unsigned transition. A clean result means internally consistent, not proof of integrity: someone with root on the host who holds the signing key can rewrite the whole ledger consistently under the same key id. Detecting that needs a checkpoint you kept off the host: export one with `export_checkpoint`, store it elsewhere, and pass it to verification as trusted; it covers only the history up to its tree size. A trusted key id detects a ledger rebuilt under a different key or with signing off (and a ledger with no checkpoint), not a same-key rewrite or a rollback. Entries after the last checkpoint are not signed. An inclusion proof binds a leaf to a root; a changed stated total is not always detected.
 

@@ -13,10 +13,11 @@
 //! Loading → Ready → SteadyState
 //! ```
 //!
-//! - **Loading**: Agent starting, broker initializing, spawning collectors
-//! - **Ready**: All collectors registered and reported "ready"; caller should drop privileges
+//! - **Loading**: Agent starting, broker initializing
+//! - **Ready**: Every collector still expected has registered; ones that missed the startup timeout are dropped
 //! - **`SteadyState`**: Normal operation, collectors monitoring (broadcasts "begin monitoring")
 
+mod collector_control;
 mod health;
 mod lifecycle;
 mod rpc;
@@ -29,17 +30,24 @@ mod tests;
 pub use health::BrokerHealth;
 pub use state::AgentState;
 
+/// Returned by the start, stop and restart paths of an agent that manages no collector process.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("collector lifecycle control is not available: a Unix agent launches and stops no process")]
+pub struct LifecycleUnavailable;
+
 use crate::collector_config::CollectorsConfig;
 use crate::collector_registry::CollectorRegistry;
 use daemoneye_eventbus::ConfigManager;
+#[cfg(not(unix))]
+use daemoneye_eventbus::process_manager::CollectorProcessManager;
 use daemoneye_eventbus::rpc::CollectorRpcClient;
-use daemoneye_eventbus::{
-    DaemoneyeBroker, DaemoneyeEventBus, process_manager::CollectorProcessManager,
-};
+use daemoneye_eventbus::{DaemoneyeBroker, DaemoneyeEventBus};
 use daemoneye_lib::config::{BrokerConfig, DetectionConfig};
 use daemoneye_lib::detection::DetectionEngine;
 use state::CollectorReadinessTracker;
 use std::sync::Arc;
+#[cfg(not(unix))]
 use std::time::Duration;
 use tokio::sync::{Mutex, RwLock};
 
@@ -60,23 +68,24 @@ pub struct BrokerManager {
     /// Shutdown signal sender
     shutdown_tx: Arc<Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
     /// Process manager for collector lifecycle
+    #[cfg(not(unix))]
     process_manager: Arc<CollectorProcessManager>,
     /// Configuration manager for collectors
     config_manager: Arc<ConfigManager>,
     /// Registry tracking registered collectors
     collector_registry: Arc<RwLock<Option<Arc<CollectorRegistry>>>>,
-    /// Spawn-token and schema-catalog gate, sharing the process manager's token store (R8).
+    /// Spawn-token and schema-catalog gate; off Unix it shares the process manager's token store (R8).
     ///
-    /// `None` only when the token directory could not be created, and in that case the process
+    /// Always `None` on Unix, where registration is closed. Elsewhere `None` only when the token
+    /// directory could not be created, and in that case the process
     /// manager is left without a store too, so the two can never disagree about whether
     /// registration is authenticated. `start` then builds a **closed** registry that refuses
     /// every registration, never a permissive one.
     collector_admission: Option<Arc<crate::collector_admission::CollectorAdmission>>,
     /// The one detection engine: catalog, rule health, compiled plans and the pushed-task ledger.
     ///
-    /// Built here, beside the spawn-token store and for the same reason — it has exactly two
-    /// users, the admission gate that feeds it registrations and the agent loop that runs its
-    /// clock, and a second instance would leave the planner reading a catalog nothing ever fills.
+    /// It has two users, the admission gate that feeds it registrations (off Unix) and the
+    /// agent loop that runs its clock, and a second instance would leave the planner reading a catalog nothing ever fills.
     detection_engine: Arc<Mutex<DetectionEngine>>,
     /// RPC clients for collector lifecycle management
     rpc_clients: Arc<RwLock<std::collections::HashMap<String, Arc<CollectorRpcClient>>>>,
@@ -105,37 +114,11 @@ impl BrokerManager {
     /// Create a broker manager whose detection engine honors the operator's loaded
     /// [`DetectionConfig`] (R3).
     pub fn with_detection_config(config: BrokerConfig, detection: &DetectionConfig) -> Self {
-        // Convert config to process manager config
-        let pm_config = daemoneye_eventbus::process_manager::ProcessManagerConfig {
-            collector_binaries: config.collector_binaries.clone(),
-            default_graceful_timeout: Duration::from_secs(
-                config.process_manager.graceful_shutdown_timeout_seconds,
-            ),
-            default_force_timeout: Duration::from_secs(
-                config.process_manager.force_shutdown_timeout_seconds,
-            ),
-            health_check_interval: Duration::from_secs(
-                config.process_manager.health_check_interval_seconds,
-            ),
-            enable_auto_restart: config.process_manager.enable_auto_restart,
-            heartbeat_timeout_multiplier: 3, // Default: 3 missed heartbeats = timeout
-        };
-
-        // One store, shared by the side that mints tokens and the side that verifies them. Built
-        // here rather than at either use site so there is exactly one of it; `start` asserts the
-        // sharing held, because a mis-wired authorizer fails silently — every collector simply
-        // stops registering — which is the defect class described in
-        // `docs/solutions/security-issues/binary-hashing-authorization-and-toctou-fixes.md`.
-        let spawn_tokens = spawn_token_store(&config.socket_path);
-        let process_manager =
-            CollectorProcessManager::with_spawn_tokens(pm_config, None, spawn_tokens.clone());
         let detection_engine = Arc::new(Mutex::new(DetectionEngine::with_config(detection)));
-        let collector_admission = spawn_tokens.map(|store| {
-            Arc::new(crate::collector_admission::CollectorAdmission::new(
-                store,
-                Arc::clone(&detection_engine),
-            ))
-        });
+        #[cfg(not(unix))]
+        let (process_manager, collector_admission) = collector_launcher(&config, &detection_engine);
+        #[cfg(unix)]
+        let collector_admission = None;
 
         // Initialize configuration manager with configured directory
         let config_manager = Arc::new(ConfigManager::new(config.config_directory.clone()));
@@ -146,6 +129,7 @@ impl BrokerManager {
             event_bus: Arc::new(Mutex::new(None)),
             health_status: Arc::new(RwLock::new(BrokerHealth::Stopped)),
             shutdown_tx: Arc::new(Mutex::new(None)),
+            #[cfg(not(unix))]
             process_manager,
             config_manager,
             collector_registry: Arc::new(RwLock::new(None)),
@@ -179,6 +163,7 @@ impl BrokerManager {
     /// `None` when the token directory could not be opened, in which case registration is closed
     /// and every collector is refused.
     // Read path used by integration tests and by future operator tooling.
+    #[cfg(not(unix))]
     #[allow(dead_code)]
     #[must_use]
     pub fn spawn_token_store(
@@ -188,14 +173,56 @@ impl BrokerManager {
     }
 }
 
-/// Open the spawn-token store beside the broker socket.
+/// The process manager and the registration gate that verifies the tokens it mints.
+#[cfg(not(unix))]
+fn collector_launcher(
+    config: &BrokerConfig,
+    detection_engine: &Arc<Mutex<DetectionEngine>>,
+) -> (
+    Arc<CollectorProcessManager>,
+    Option<Arc<crate::collector_admission::CollectorAdmission>>,
+) {
+    let pm_config = daemoneye_eventbus::process_manager::ProcessManagerConfig {
+        collector_binaries: config.collector_binaries.clone(),
+        default_graceful_timeout: Duration::from_secs(
+            config.process_manager.graceful_shutdown_timeout_seconds,
+        ),
+        default_force_timeout: Duration::from_secs(
+            config.process_manager.force_shutdown_timeout_seconds,
+        ),
+        health_check_interval: Duration::from_secs(
+            config.process_manager.health_check_interval_seconds,
+        ),
+        enable_auto_restart: config.process_manager.enable_auto_restart,
+        heartbeat_timeout_multiplier: 3, // Default: 3 missed heartbeats = timeout
+    };
+
+    // One store, shared by the side that mints tokens and the side that verifies them. Built
+    // here rather than at either use site so there is exactly one of it; `start` asserts the
+    // sharing held, because a mis-wired authorizer fails silently — every collector simply
+    // stops registering — which is the defect class described in
+    // `docs/solutions/security-issues/binary-hashing-authorization-and-toctou-fixes.md`.
+    let spawn_tokens = spawn_token_store(&config.socket_path);
+    let process_manager =
+        CollectorProcessManager::with_spawn_tokens(pm_config, None, spawn_tokens.clone());
+    let collector_admission = spawn_tokens.map(|store| {
+        Arc::new(crate::collector_admission::CollectorAdmission::new(
+            store,
+            Arc::clone(detection_engine),
+        ))
+    });
+
+    (process_manager, collector_admission)
+}
+
+/// Open the spawn-token store under the account's private data directory.
 ///
 /// A failure here is logged and yields `None`, which `start` turns into a registry that refuses
 /// **every** registration. The agent still runs — a daemon with no collectors is degraded but
-/// observable — but nothing registers unauthenticated. `SpawnTokenStore::new` fails on an
-/// `InsecureDirectory` (a group- or world-reachable token directory), on `NoPrivateRoot` off Unix,
-/// and on any I/O failure such as ENOSPC, EMFILE or a read-only filesystem; every one of them
-/// closes registration rather than opening it.
+/// observable — but nothing registers unauthenticated. `SpawnTokenStore::new` fails on
+/// `NoPrivateRoot` and on any I/O failure such as a full or read-only filesystem; every one of
+/// them closes registration rather than opening it.
+#[cfg(not(unix))]
 fn spawn_token_store(
     socket_path: &str,
 ) -> Option<Arc<daemoneye_eventbus::process_manager::spawn_token::SpawnTokenStore>> {

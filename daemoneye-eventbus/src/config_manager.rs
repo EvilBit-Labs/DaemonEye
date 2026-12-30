@@ -50,6 +50,10 @@ pub enum ConfigManagerError {
     #[error("Invalid configuration change: {0}")]
     InvalidConfigChange(String),
 
+    /// The change names a launch parameter, which no update may set
+    #[error("Launch parameter cannot be changed by a configuration update: {0}")]
+    LaunchParameterRejected(String),
+
     /// I/O error
     #[error("I/O error: {0}")]
     IoError(#[from] std::io::Error),
@@ -88,8 +92,14 @@ impl ConfigManager {
         }
     }
 
-    fn config_path(&self, collector_id: &str) -> PathBuf {
-        self.config_dir.join(format!("{collector_id}.toml"))
+    /// The id comes from a request, so it must not be able to name a file elsewhere.
+    fn config_path(&self, collector_id: &str) -> Result<PathBuf, ConfigManagerError> {
+        if Path::new(collector_id).file_name() != Some(collector_id.as_ref()) {
+            return Err(ConfigManagerError::ValidationFailed(
+                "collector id must be a plain file name".to_owned(),
+            ));
+        }
+        Ok(self.config_dir.join(format!("{collector_id}.toml")))
     }
 
     /// Load configuration for a collector from disk (or default if missing)
@@ -97,7 +107,7 @@ impl ConfigManager {
         &self,
         collector_id: &str,
     ) -> Result<CollectorConfig, ConfigManagerError> {
-        let config_path = self.config_path(collector_id);
+        let config_path = self.config_path(collector_id)?;
         let cfg = if config_path.exists() {
             let content = fs::read_to_string(&config_path).await?;
             toml::from_str::<CollectorConfig>(&content)?
@@ -304,7 +314,7 @@ impl ConfigManager {
         collector_id: &str,
         config: &CollectorConfig,
     ) -> Result<(), ConfigManagerError> {
-        let config_path = self.config_path(collector_id);
+        let config_path = self.config_path(collector_id)?;
         if let Some(parent) = config_path.parent() {
             fs::create_dir_all(parent).await?;
         }
@@ -333,14 +343,6 @@ impl ConfigManager {
             "Persisted configuration"
         );
         Ok(())
-    }
-
-    /// Check if configuration change requires restart
-    pub fn requires_restart(old: &CollectorConfig, new: &CollectorConfig) -> bool {
-        old.binary_path != new.binary_path
-            || old.args != new.args
-            || old.env != new.env
-            || old.working_dir != new.working_dir
     }
 
     /// Get list of changed fields between two configs
@@ -389,7 +391,7 @@ impl ConfigManager {
 
     /// Delete configuration file (and cache)
     pub async fn delete_config(&self, collector_id: &str) -> Result<(), ConfigManagerError> {
-        let path = self.config_path(collector_id);
+        let path = self.config_path(collector_id)?;
         if path.exists() {
             fs::remove_file(&path).await?;
         }
@@ -404,44 +406,8 @@ impl ConfigManager {
     ) -> Result<(), ConfigManagerError> {
         for (k, v) in changes {
             match k.as_str() {
-                "binary_path" => {
-                    let s = v.as_str().ok_or_else(|| {
-                        ConfigManagerError::InvalidConfigChange(
-                            "binary_path must be string".to_owned(),
-                        )
-                    })?;
-                    cfg.binary_path = PathBuf::from(s);
-                }
-                "args" => {
-                    let arr = v.as_array().ok_or_else(|| {
-                        ConfigManagerError::InvalidConfigChange("args must be array".to_owned())
-                    })?;
-                    cfg.args = arr
-                        .iter()
-                        .map(|x| x.as_str().unwrap_or("").to_owned())
-                        .collect();
-                }
-                "env" => {
-                    let obj = v.as_object().ok_or_else(|| {
-                        ConfigManagerError::InvalidConfigChange("env must be object".to_owned())
-                    })?;
-                    let mut env = HashMap::new();
-                    for (ek, ev) in obj {
-                        env.insert(ek.clone(), ev.as_str().unwrap_or("").to_owned());
-                    }
-                    cfg.env = env;
-                }
-                "working_dir" => {
-                    if v.is_null() {
-                        cfg.working_dir = None;
-                    } else {
-                        let s = v.as_str().ok_or_else(|| {
-                            ConfigManagerError::InvalidConfigChange(
-                                "working_dir must be string or null".to_owned(),
-                            )
-                        })?;
-                        cfg.working_dir = Some(PathBuf::from(s));
-                    }
+                "binary_path" | "args" | "env" | "working_dir" => {
+                    return Err(ConfigManagerError::LaunchParameterRejected(k.clone()));
                 }
                 "resource_limits" => {
                     let obj = v.as_object().ok_or_else(|| {

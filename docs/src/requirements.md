@@ -109,11 +109,11 @@ See [alert delivery](technical/alert-delivery.md).
 
 ### Requirement 6
 
-**User Story:** As a system administrator, I want the monitoring system to operate with minimal privileges and drop them after initialization, so that the security risk is minimized.
+**User Story:** As a system administrator, I want the monitoring system to operate with minimal privileges, so that the security risk is minimized.
 
 Status: Planned (#103)
 
-procmond only detects its privileges today, and the agent's privilege drop is a stub that drops nothing (#193).
+procmond only detects its privileges today. The agent refuses to start as root or elevated, which is built; the root watchdog that is to launch it on Unix is not (#193, [ADR-0019](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0019-the-agent-refuses-root-and-a-watchdog-launches-it.md)). On Unix the CLI refuses root; on Windows it has no such check.
 
 #### Acceptance Criteria
 
@@ -262,12 +262,12 @@ The agent starts the broker with transport authentication turned off, so R14.6 i
 
 Status: Not built (post-v1.0)
 
-Lifecycle and health RPC for procmond already exist.
+Lifecycle and health RPC for procmond already exist. On Unix the agent refuses start, stop and restart (ADR-0019), and the watchdog that is to do them is not built (#193).
 
 #### Acceptance Criteria
 
 - **R15.1** WHEN coordinating multiple collectors THEN the message broker SHALL route events between procmond, future netmond, fsmond, and perfmond processes via pub/sub topics
-- **R15.2** WHEN managing collector lifecycle THEN `daemoneye-agent` SHALL use RPC calls through the message broker to start, stop, and monitor collector processes
+- **R15.2** WHEN managing collector lifecycle THEN the system SHALL start and stop collector processes through `daemoneye-agent` on Windows and through a root watchdog on Unix (ADR-0019), and `daemoneye-agent` SHALL monitor collectors using RPC calls through the message broker
 - **R15.3** WHEN distributing detection tasks THEN the system SHALL publish tasks to appropriate collector topics based on capability negotiation
 - **R15.4** WHEN aggregating results THEN collectors SHALL publish events to domain-specific topics (`events.process.*`, `events.network.*`, and so on) for agent consumption
 - **R15.5** WHEN handling control messages THEN the system SHALL use RPC patterns for health checks, configuration updates, and graceful shutdown coordination
@@ -422,7 +422,7 @@ R24.1 is the exception to the tier, a v1.0 host-side trace primitive, and no `Tr
 Decided at the 2026-06-09 design review.
 
 - **Executable hash algorithms:** SHA-256 is the exact identity hash, because threat intelligence sources key on it. ssdeep fuzzy hashing detects substantial change. BLAKE3 is the audit ledger hash. See R2.7.
-- **procmond steady-state privilege model:** procmond is the only elevated component and retains only the minimum platform-specific capability set needed for collection (for example `CAP_DAC_READ_SEARCH` or `CAP_SYS_PTRACE` on Linux when enhanced access is configured, `SeDebugPrivilege` on Windows). It drops everything else after initialization and logs the retained set. The agent and CLI run as dedicated non-root users. See R6.3 and R6.4.
+- **procmond steady-state privilege model:** procmond is the only elevated collector (on Unix the planned watchdog also runs as root, ADR-0019) and retains only the minimum platform-specific capability set needed for collection (for example `CAP_DAC_READ_SEARCH` or `CAP_SYS_PTRACE` on Linux when enhanced access is configured, `SeDebugPrivilege` on Windows). It drops everything else after initialization and logs the retained set. The agent and CLI run as dedicated non-root users. See R6.3 and R6.4.
 - **Host-side hunt primitives:** this repository owns `TraceCommand` intake, focused capture stamped with a trace ID, and RBAC-gated local trace initiation. Their interface contracts are not yet specified.
 - **Alert flow and the event bus:** alerts are stored with their delivery rows, sink workers deliver from the rows, and the broker publication is fan-out only. See R5.6 and ADR-0015.
 - **Detection engine scope:** v1.0 uses a static schema catalog (R19). DataFusion owns execution strategy (ADR-0006). YARA and eBPF integration (R23) and the reactive cascade (R24) are post-v1.0.

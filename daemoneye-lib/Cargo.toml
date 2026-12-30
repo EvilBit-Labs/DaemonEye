@@ -143,12 +143,23 @@ thiserror = { workspace = true }
 # Async runtime
 tokio = { workspace = true }
 tracing = { workspace = true }
-unidirs = { workspace = true }
 
 # UUID support
 uuid = { workspace = true }
 # Wipe the signing seed on drop
 zeroize = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+# Real, effective and supplementary ids
+rustix = { workspace = true }
+
+[target.'cfg(not(unix))'.dependencies]
+# System configuration directory; Unix defaults are fixed paths
+unidirs = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# Token elevation
+token-privilege = { workspace = true }
 
 [build-dependencies]
 prost-build = { workspace = true }

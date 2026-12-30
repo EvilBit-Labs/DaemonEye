@@ -11,19 +11,16 @@ use daemoneye_agent::detection_cycle::{
 use daemoneye_lib::detection::execution::completeness::IngestSnapshot;
 use daemoneye_lib::detection::execution::executor::RuleExecutor;
 use daemoneye_lib::storage::ingest::{self, IngestConfig};
-use daemoneye_lib::{alerting, config, detection_bounds, telemetry};
+use daemoneye_lib::{alerting, config, detection_bounds, privilege_check, telemetry};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use tracing::{debug, error, info, warn};
 
-mod broker_manager;
-mod collector_admission;
-mod collector_config;
-mod collector_registry;
-mod health;
+use daemoneye_agent::broker_manager;
+use daemoneye_agent::collector_config;
 mod integrity_alerts;
-mod ipc_server;
-mod pushdown_renewal;
+use daemoneye_agent::ipc_server;
+use daemoneye_agent::pushdown_renewal;
 
 use broker_manager::BrokerManager;
 use collector_config::CollectorsConfig;
@@ -35,7 +32,7 @@ use ipc_server::IpcServerManager;
 #[command(version)]
 struct Cli {
     /// Database path
-    #[arg(short, long, default_value = "/var/lib/daemoneye/processes.db")]
+    #[arg(short, long, default_value = daemoneye_lib::agent_path!("processes.db"))]
     database: String,
 
     /// Log level
@@ -66,6 +63,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         };
         return Ok(());
     }
+
+    // Before anything touches disk or network.
+    privilege_check::check_current_process()
+        .map_err(|e| format!("daemoneye-agent must run as a dedicated non-root account: {e}"))?;
 
     // Load configuration
     let config_loader = config::ConfigLoader::new("daemoneye-agent");
@@ -176,7 +177,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await;
 
     // Get the startup timeout from the collectors configuration
-    let startup_timeout = broker_manager.get_startup_timeout().await;
+    let configured_timeout = broker_manager.get_startup_timeout().await;
+    // Registration is closed on Unix, so no collector can arrive during a wait.
+    let startup_timeout = if cfg!(unix) {
+        Duration::ZERO
+    } else {
+        configured_timeout
+    };
 
     let current_agent_state = broker_manager.agent_state().await;
     info!(
@@ -194,8 +201,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .wait_for_collectors_ready(startup_timeout, poll_interval)
         .await
     {
-        Ok(true) => {
-            info!("All expected collectors have registered");
+        Ok(all_registered) => {
+            if all_registered {
+                info!("All expected collectors have registered");
+            } else {
+                warn!(
+                    expected = expected_count,
+                    "Continuing without the collectors that did not register in time"
+                );
+            }
 
             // Transition to Ready state
             if let Err(e) = broker_manager.transition_to_ready().await {
@@ -209,13 +223,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             let ready_state = broker_manager.agent_state().await;
             info!(agent_state = %ready_state, "Agent is now Ready");
 
-            // Drop privileges (stub - not yet implemented)
-            if let Err(e) = broker_manager.drop_privileges().await {
-                error!(error = %e, "Failed to drop privileges");
-                // Continue anyway - privilege dropping failure is not fatal
-                warn!("Continuing with elevated privileges");
-            }
-
             // Transition to SteadyState (this broadcasts "begin monitoring" internally)
             if let Err(e) = broker_manager.transition_to_steady_state().await {
                 error!(error = %e, "Failed to transition to SteadyState");
@@ -228,22 +235,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 agent_state = %steady_state,
                 "Agent startup complete, entering steady state operation"
             );
-        }
-        Ok(false) => {
-            // Timeout - not all collectors registered in time
-            // The wait_for_collectors_ready function already marked startup as failed
-            error!(
-                expected = expected_count,
-                "Startup timeout: not all collectors registered in time"
-            );
-
-            let current_state = broker_manager.agent_state().await;
-            error!(
-                agent_state = %current_state,
-                "Agent startup failed due to timeout"
-            );
-
-            return Err(anyhow::anyhow!("Startup timeout: not all collectors registered").into());
         }
         Err(e) => {
             error!(
@@ -668,7 +659,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         broker_manager::BrokerHealth::Starting
                         | broker_manager::BrokerHealth::ShuttingDown
-                        | broker_manager::BrokerHealth::Stopped => {
+                        | broker_manager::BrokerHealth::Stopped
+                        | _ => {
                             debug!(status = ?broker_health, "Broker health status");
                         }
                     }
@@ -684,7 +676,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         ipc_server::IpcServerHealth::Starting
                         | ipc_server::IpcServerHealth::ShuttingDown
-                        | ipc_server::IpcServerHealth::Stopped => {
+                        | ipc_server::IpcServerHealth::Stopped
+                        | _ => {
                             debug!(status = ?ipc_health, "IPC server health status");
                         }
                     }

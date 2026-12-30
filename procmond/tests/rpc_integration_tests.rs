@@ -400,7 +400,6 @@ async fn test_config_update_applies_changes() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -453,7 +452,6 @@ async fn test_config_update_validate_only_no_actor_message() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: true, // Validate only
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -514,7 +512,6 @@ async fn test_config_update_rejects_excessive_max_events() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -549,7 +546,6 @@ async fn test_config_update_rejects_excessive_max_processes() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -567,15 +563,15 @@ async fn test_config_update_rejects_excessive_max_processes() {
     assert!(error.message.contains("max_processes"));
 }
 
-/// Test configuration update ignores unknown keys gracefully.
+/// An unknown key is refused, and nothing reaches the actor.
 #[tokio::test]
-async fn test_config_update_ignores_unknown_keys() {
+async fn test_config_update_rejects_unknown_keys() {
     let (actor_handle, mut rx) = create_test_actor();
     let (event_bus, _temp_dir) = create_test_event_bus().await;
     let handler = RpcServiceHandler::with_defaults(actor_handle, event_bus);
 
     let mut changes = HashMap::new();
-    changes.insert("unknown_field".to_string(), serde_json::json!("ignored"));
+    changes.insert("args".to_string(), serde_json::json!(["--injected"]));
     changes.insert(
         "collection_interval_secs".to_string(),
         serde_json::json!(45),
@@ -585,7 +581,6 @@ async fn test_config_update_ignores_unknown_keys() {
         collector_id: "procmond".to_string(),
         config_changes: changes,
         validate_only: false,
-        restart_required: false,
         rollback_on_failure: true,
     };
 
@@ -595,28 +590,10 @@ async fn test_config_update_ignores_unknown_keys() {
         RpcPayload::ConfigUpdate(config_req),
     );
 
-    let handle_task = tokio::spawn(async move { handler.handle_request(request).await });
+    let response = handler.handle_request(request).await;
 
-    let msg = timeout(Duration::from_millis(100), rx.recv())
-        .await
-        .expect("Should receive message");
-
-    match msg.unwrap() {
-        ActorMessage::UpdateConfig { config, respond_to } => {
-            // Known key should be applied
-            assert_eq!(
-                config.base_config.collection_interval,
-                Duration::from_secs(45)
-            );
-            respond_to
-                .send(Ok(()))
-                .expect("Config update response receiver should be waiting");
-        }
-        other => panic!("Expected UpdateConfig, got {:?}", other),
-    }
-
-    let response = handle_task.await.unwrap();
-    assert_eq!(response.status, RpcStatus::Success);
+    assert_eq!(response.status, RpcStatus::Error);
+    assert!(rx.try_recv().is_err(), "no config may reach the actor");
 }
 
 // ============================================================================
@@ -1055,7 +1032,6 @@ async fn test_mixed_concurrent_operations() {
             collector_id: "procmond".to_string(),
             config_changes: changes,
             validate_only: false,
-            restart_required: false,
             rollback_on_failure: true,
         };
         let req = create_rpc_request(

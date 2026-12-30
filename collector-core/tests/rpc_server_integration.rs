@@ -303,7 +303,7 @@ async fn test_lifecycle_operation_handling() -> anyhow::Result<()> {
         rpc_client.client_id.clone(),
         rpc_client.target_topic.clone(),
         CollectorOperation::Start,
-        daemoneye_eventbus::rpc::CollectorLifecycleRequest::start(collector_id, None),
+        daemoneye_eventbus::rpc::CollectorLifecycleRequest::start(collector_id),
         Duration::from_secs(30),
     );
 

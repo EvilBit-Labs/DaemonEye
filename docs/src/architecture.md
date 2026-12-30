@@ -26,21 +26,21 @@ Status: Implemented
 
 This table describes what each process accesses today.
 
-| Component         | Privileges                                                            | Network                       | Event store                           | Audit ledger  |
-| ----------------- | --------------------------------------------------------------------- | ----------------------------- | ------------------------------------- | ------------- |
-| `procmond`        | Whatever it is started with. It detects and logs them, and drops none | None; local socket only       | Opens the file, see [Stores](#stores) | Writes        |
-| `daemoneye-agent` | Whatever it is started with. Privilege drop is a stub                 | Outbound only, to alert sinks | Reads and writes                      | Does not open |
-| `daemoneye-cli`   | The invoking user's                                                   | None                          | Opens the file directly               | Does not open |
+| Component         | Privileges                                                            | Network                       | Event store              | Audit ledger  |
+| ----------------- | --------------------------------------------------------------------- | ----------------------------- | ------------------------ | ------------- |
+| `procmond`        | Whatever it is started with. It detects and logs them, and drops none | None; local socket only       | Does not open (own file) | Writes        |
+| `daemoneye-agent` | A non-root account. It refuses to start as root or elevated           | Outbound only, to alert sinks | Reads and writes         | Does not open |
+| `daemoneye-cli`   | The invoking user's; on Unix it refuses root                          | None                          | Opens the file directly  | Does not open |
 
 No component listens on a network port, and there is no HTTP endpoint. Collectors reach the agent over a Unix socket (named pipe on Windows).
 
-In the design, only `procmond` runs elevated, and it keeps only the capabilities collection needs. The agent and CLI run as non-root users.
+In the design, `procmond` is the only elevated collector, and it keeps only the capabilities collection needs. The agent and CLI run as non-root users. On Unix a root watchdog, planned ([#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193)), is to launch the agent and the collectors, and is the only other component that runs as root; see [ADR-0019](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0019-the-agent-refuses-root-and-a-watchdog-launches-it.md).
 
 ### Privilege dropping
 
 Status: Planned (#103)
 
-`procmond` privilege management and service install are [#103](https://github.com/EvilBit-Labs/daemoneye/issues/103). The agent's privilege drop is [#193](https://github.com/EvilBit-Labs/daemoneye/issues/193). See [security](security.md) for the threat model.
+`procmond` privilege management and service install are [#103](https://github.com/EvilBit-Labs/daemoneye/issues/103). The agent drops nothing: it refuses to start as root or elevated and never changes its identity. The root watchdog that is to launch it is [#193](https://github.com/EvilBit-Labs/DaemonEye/issues/193). See [security](security.md#agent-identity).
 
 ## Data flow
 
@@ -83,7 +83,7 @@ Status: Implemented
 
 In broker-connected mode (`DAEMONEYE_BROKER_SOCKET` set), `procmond` prepares a registration, waits for the agent's begin-monitoring message and then collects on its own interval (`--interval`, default 30 seconds). It starts anyway if registration or the broker fails, or after 60 seconds. It writes process lifecycle events to a write-ahead log, publishes them on `events.process.*` and commits each batch to the audit ledger. Without the variable it runs standalone and keeps no ledger. Today the registration is not sent and nothing `procmond` publishes reaches the agent ([#436](https://github.com/EvilBit-Labs/DaemonEye/issues/436)), so the 60-second fallback is what starts collection.
 
-The agent does not start `procmond`. See [core monitoring](technical/core-monitoring.md) for enumeration and hashing.
+The agent does not start `procmond`. On Unix it launches no process and admits no collector; on Windows it can launch collectors and admit them by spawn token, though nothing starts one yet ([#443](https://github.com/EvilBit-Labs/DaemonEye/issues/443)). A collector listed in `collectors.json` that has not registered when the startup timeout expires is logged as an error, and the agent continues without it; the broker's health reads unhealthy and names the collector until it registers. On Unix the agent does not wait, because registration is closed. See [core monitoring](technical/core-monitoring.md) for enumeration and hashing.
 
 ### Handoff to the agent
 
@@ -113,14 +113,14 @@ Status: Implemented
 
 Both stores are redb files.
 
-| Store        | Owner             | Contents                                                          | Default path                      |
-| ------------ | ----------------- | ----------------------------------------------------------------- | --------------------------------- |
-| Event store  | `daemoneye-agent` | Process records, detection rules, alerts and delivery rows        | `/var/lib/daemoneye/processes.db` |
-| Audit ledger | `procmond`        | A record of each collection batch and of `procmond`'s own actions | `/var/lib/daemoneye/audit.redb`   |
+| Store        | Owner             | Contents                                                          | Default path                               |
+| ------------ | ----------------- | ----------------------------------------------------------------- | ------------------------------------------ |
+| Event store  | `daemoneye-agent` | Process records, detection rules, alerts and delivery rows        | `/var/lib/daemoneye/agent/processes.db`    |
+| Audit ledger | `procmond`        | A record of each collection batch and of `procmond`'s own actions | `/var/lib/daemoneye/collectors/audit.redb` |
 
-`procmond` also keeps its write-ahead log in a `wal` directory beside its `--database` path.
+These are the Unix defaults. `procmond` also opens its own `--database` file (default `/var/lib/daemoneye/collectors/processes.db`) and keeps its write-ahead log in a `wal` directory beside it.
 
-Two defects affect the event store path. `procmond` and the agent default to the same database file, which `procmond` opens at startup ([#429](https://github.com/EvilBit-Labs/daemoneye/issues/429)). The agent overrides `database.path` from configuration with its `--database` default ([#428](https://github.com/EvilBit-Labs/daemoneye/issues/428)).
+One defect affects the event store path: the agent overrides `database.path` from configuration with its `--database` default ([#428](https://github.com/EvilBit-Labs/daemoneye/issues/428)).
 
 The store carries a schema version tag and there are no migrations. Today an agent that finds a different version refuses to start; the export-then-rebuild path exists as a library function that no binary calls. See [core monitoring](technical/core-monitoring.md).
 
@@ -132,7 +132,7 @@ Status: Planned (#91)
 
 By design, `daemoneye-cli` opens neither store. Every command is a request to the agent over local protobuf IPC with CRC32C framing ([ADR-0017](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0017-the-cli-reaches-the-agent-over-ipc.md), [IPC](technical/ipc.md)). The command groups are described in [operator workflows](operator-workflows.md).
 
-Today the CLI opens the database file (`--database`), prints record counts and a health line, and exits. The agent already listens on its CLI socket (`/var/run/daemoneye/agent-cli.sock` on Unix), but the handler is a placeholder that returns an empty success.
+Today the CLI opens an existing database file (`--database`), prints record counts and a health line, and exits. On Unix it refuses to run as root. The agent already listens on its CLI socket (`/var/lib/daemoneye/agent/agent-cli.sock` on Unix), but the handler is a placeholder that returns an empty success.
 
 ## Not built
 
@@ -140,7 +140,7 @@ Today the CLI opens the database file (`--database`), prints record counts and a
 | -------------------------------------------------------------- | --------------------- |
 | Operator CLI: queries, rule management, health, audit commands | Planned (#91)         |
 | Privilege management and service install                       | Planned (#103)        |
-| Agent privilege drop                                           | Planned (#193)        |
+| Root watchdog and Unix collector admission                     | Planned (#193)        |
 | Offline bundles                                                | Planned (#420)        |
 | Prometheus textfile metrics and `daemoneye-cli health`         | Planned (#60)         |
 | Hardening and fuzzing                                          | Planned (#61)         |
