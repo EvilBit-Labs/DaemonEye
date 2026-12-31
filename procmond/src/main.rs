@@ -6,7 +6,7 @@ use collector_core::{CollectionEvent, Collector, CollectorConfig, CollectorRegis
 use daemoneye_lib::{
     config,
     integrity::{HashComputer, HasherConfig, MultiAlgorithmHasher},
-    storage, telemetry,
+    telemetry,
 };
 use procmond::{
     ProcessEventSource, ProcessSourceConfig,
@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{Mutex, RwLock, mpsc};
+use tokio::sync::{RwLock, mpsc};
 use tracing::{debug, error, info, warn};
 
 /// Maximum time procmond waits for `BeginMonitoring` after subscribing
@@ -144,9 +144,9 @@ fn parse_interval(s: &str) -> Result<u64, String> {
 #[command(about = "DaemonEye Process Monitoring Daemon")]
 #[command(version)]
 struct Cli {
-    /// Database path
-    #[arg(short, long, default_value = daemoneye_lib::collectors_path!("processes.db"))]
-    database: String,
+    /// Directory for the event write-ahead log
+    #[arg(long, default_value = daemoneye_lib::collectors_path!("wal"))]
+    wal_dir: PathBuf,
 
     /// Log level
     #[arg(short, long, default_value = "info")]
@@ -204,9 +204,6 @@ pub async fn main() -> anyhow::Result<()> {
     // Initialize telemetry
     let mut telemetry = telemetry::TelemetryCollector::new("procmond".to_owned());
 
-    // Initialize database
-    let db_manager = Arc::new(Mutex::new(storage::DatabaseManager::new(&cli.database)?));
-
     // Record operation in telemetry
     let timer = telemetry::PerformanceTimer::start("process_collection".to_owned());
     let duration = timer.finish();
@@ -215,15 +212,6 @@ pub async fn main() -> anyhow::Result<()> {
     // Perform health check
     let health_check = telemetry.health_check();
     info!(status = %health_check.status, "Health check completed");
-
-    // Get database statistics
-    let stats = db_manager.lock().await.get_stats()?;
-    info!(
-        processes = stats.processes,
-        rules = stats.rules,
-        alerts = stats.alerts,
-        "Database stats retrieved"
-    );
 
     // ========================================================================
     // Composition root for the shared executable-hash engine.
@@ -292,18 +280,11 @@ pub async fn main() -> anyhow::Result<()> {
         };
 
         // Create the actor-based collector
-        let mut collector = ProcmondMonitorCollector::new(
-            Arc::clone(&db_manager),
-            monitor_config,
-            message_receiver,
-        )?
-        .with_hasher(shared_hasher.as_ref().map(Arc::clone));
+        let mut collector = ProcmondMonitorCollector::new(monitor_config, message_receiver)?
+            .with_hasher(shared_hasher.as_ref().map(Arc::clone));
 
         // Initialize EventBusConnector with WAL directory
-        let wal_dir = PathBuf::from(&cli.database).parent().map_or_else(
-            || PathBuf::from(daemoneye_lib::collectors_path!("wal")),
-            |p| p.join("wal"),
-        );
+        let wal_dir = cli.wal_dir.clone();
 
         // Ensure WAL directory exists (fail-fast to avoid confusing WAL init failures)
         std::fs::create_dir_all(&wal_dir).map_err(|e| {
@@ -870,7 +851,7 @@ pub async fn main() -> anyhow::Result<()> {
         };
 
         // Create process event source with shared hasher injected.
-        let process_source = ProcessEventSource::with_config(db_manager, process_config)
+        let process_source = ProcessEventSource::with_config(process_config)
             .with_hasher(shared_hasher.as_ref().map(Arc::clone));
 
         // Log RPC service status

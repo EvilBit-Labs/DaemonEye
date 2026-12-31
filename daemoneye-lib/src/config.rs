@@ -1579,7 +1579,7 @@ mod tests {
     #[test]
     fn test_validate_database_path_valid() {
         let mut config = Config::default();
-        config.database.path = PathBuf::from("/var/lib/daemoneye/processes.db");
+        config.database.path = PathBuf::from("/var/lib/daemoneye/agent/processes.db");
         assert!(ConfigLoader::validate_config(&config).is_ok());
     }
 

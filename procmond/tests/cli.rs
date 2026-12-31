@@ -37,12 +37,12 @@ fn shows_version() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn accepts_database_path() -> Result<(), Box<dyn std::error::Error>> {
+fn accepts_wal_dir() -> Result<(), Box<dyn std::error::Error>> {
     let temp_dir = TempDir::new()?;
-    let db_path = temp_dir.path().join("test.db");
+    let wal_dir = temp_dir.path().join("wal");
 
     let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("procmond"));
-    cmd.arg("--database").arg(&db_path);
+    cmd.arg("--wal-dir").arg(&wal_dir);
     cmd.arg("--log-level").arg("error");
 
     // The command should start but we'll kill it quickly
@@ -55,11 +55,7 @@ fn accepts_database_path() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn accepts_log_level() -> Result<(), Box<dyn std::error::Error>> {
-    let temp_dir = TempDir::new()?;
-    let db_path = temp_dir.path().join("test.db");
-
     let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("procmond"));
-    cmd.arg("--database").arg(&db_path);
     cmd.arg("--log-level").arg("debug");
 
     // The command should start but we'll kill it quickly
@@ -72,11 +68,7 @@ fn accepts_log_level() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn accepts_collection_interval() -> Result<(), Box<dyn std::error::Error>> {
-    let temp_dir = TempDir::new()?;
-    let db_path = temp_dir.path().join("test.db");
-
     let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("procmond"));
-    cmd.arg("--database").arg(&db_path);
     cmd.arg("--interval").arg("60");
     cmd.arg("--log-level").arg("error");
 

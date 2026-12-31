@@ -66,7 +66,6 @@ pub use daemoneye_lib::storage;
 
 use daemoneye_lib::ipc::IpcError;
 use std::sync::Arc;
-use tokio::sync::Mutex;
 
 /// Map the collector-core [`collector_core::OnDiskState`] onto its protobuf
 /// counterpart. The two are separate types so the SDK stays independent of the
@@ -103,7 +102,6 @@ const fn map_on_disk_state(
 /// - Enumerating system processes using the ProcessCollector trait
 /// - Converting process data to protobuf format for IPC transmission
 /// - Handling detection tasks from daemoneye-agent via IPC
-/// - Managing database operations for audit logging
 /// - Providing process metadata including CPU usage, memory consumption, and execution details
 ///
 /// # Security Model
@@ -117,31 +115,21 @@ const fn map_on_disk_state(
 /// # Usage
 ///
 /// The handler is typically created during procmond initialization and used
-/// by the IPC server to process incoming detection tasks. It requires a
-/// `DatabaseManager` wrapped in `Arc<Mutex<>>` for thread-safe database access
-/// and a `ProcessCollector` implementation for platform-agnostic process enumeration.
+/// by the IPC server to process incoming detection tasks. It requires
+/// a `ProcessCollector` implementation for platform-agnostic process enumeration.
 ///
 /// # Examples
 ///
 /// ```rust,no_run
 /// use procmond::{ProcessMessageHandler, SysinfoProcessCollector, ProcessCollectionConfig};
-/// use daemoneye_lib::storage::DatabaseManager;
-/// use std::sync::Arc;
-/// use tokio::sync::Mutex;
-///
-/// // Create a database manager (typically done during procmond startup)
-/// let db_manager = Arc::new(Mutex::new(
-///     DatabaseManager::new("/var/lib/daemoneye/audit.db")
-///         .expect("Failed to create database manager")
-/// ));
 ///
 /// // Create the process message handler with default collector
-/// let handler = ProcessMessageHandler::new(db_manager.clone());
+/// let handler = ProcessMessageHandler::new();
 ///
 /// // Or create with a custom collector
 /// let collector_config = ProcessCollectionConfig::default();
 /// let collector = Box::new(SysinfoProcessCollector::new(collector_config));
-/// let handler_custom = ProcessMessageHandler::with_collector(db_manager, collector);
+/// let handler_custom = ProcessMessageHandler::with_collector(collector);
 ///
 /// // The handler is now ready to process detection tasks via IPC
 /// // This would typically be done by the IPC server in the main procmond loop
@@ -149,9 +137,7 @@ const fn map_on_disk_state(
 ///
 /// # Thread Safety
 ///
-/// This struct is designed to be used in a multi-threaded environment. The
-/// `DatabaseManager` is wrapped in `Arc<Mutex<>>` to ensure thread-safe access
-/// to the underlying database operations. The `ProcessCollector` trait is
+/// This struct is designed to be used in a multi-threaded environment. The `ProcessCollector` trait is
 /// required to be `Send + Sync` for thread safety.
 ///
 /// # Error Handling
@@ -161,8 +147,6 @@ const fn map_on_disk_state(
 /// issues are properly propagated to the caller for appropriate handling.
 #[allow(dead_code)]
 pub struct ProcessMessageHandler {
-    /// Thread-safe database manager for audit logging and data storage
-    pub database: Arc<Mutex<storage::DatabaseManager>>,
     /// Process collector implementation for platform-agnostic process enumeration
     pub collector: Box<dyn ProcessCollector>,
     /// Optional shared hash engine. This field is the **authoritative**
@@ -183,6 +167,12 @@ pub struct ProcessMessageHandler {
     pub hasher: Option<Arc<daemoneye_lib::integrity::MultiAlgorithmHasher>>,
 }
 
+impl Default for ProcessMessageHandler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ProcessMessageHandler {
     /// Creates a new ProcessMessageHandler with the default SysinfoProcessCollector.
     ///
@@ -191,27 +181,19 @@ impl ProcessMessageHandler {
     ///
     /// # Arguments
     ///
-    /// * `database` - Thread-safe database manager for audit logging
     ///
     /// # Examples
     ///
     /// ```rust,no_run
     /// use procmond::ProcessMessageHandler;
-    /// use daemoneye_lib::storage::DatabaseManager;
-    /// use std::sync::Arc;
-    /// use tokio::sync::Mutex;
     ///
-    /// let db_manager = Arc::new(Mutex::new(
-    ///     DatabaseManager::new("/var/lib/daemoneye/audit.db")?
-    /// ));
-    /// let handler = ProcessMessageHandler::new(db_manager);
+    /// let handler = ProcessMessageHandler::new();
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn new(database: Arc<Mutex<storage::DatabaseManager>>) -> Self {
+    pub fn new() -> Self {
         let collector_config = ProcessCollectionConfig::default();
         let collector = Box::new(SysinfoProcessCollector::new(collector_config));
         Self {
-            database,
             collector,
             hasher: None,
         }
@@ -224,31 +206,20 @@ impl ProcessMessageHandler {
     ///
     /// # Arguments
     ///
-    /// * `database` - Thread-safe database manager for audit logging
     /// * `collector` - Custom process collector implementation
     ///
     /// # Examples
     ///
     /// ```rust,no_run
     /// use procmond::{ProcessMessageHandler, SysinfoProcessCollector, ProcessCollectionConfig};
-    /// use daemoneye_lib::storage::DatabaseManager;
-    /// use std::sync::Arc;
-    /// use tokio::sync::Mutex;
     ///
-    /// let db_manager = Arc::new(Mutex::new(
-    ///     DatabaseManager::new("/var/lib/daemoneye/audit.db")?
-    /// ));
     /// let collector_config = ProcessCollectionConfig::default();
     /// let collector = Box::new(SysinfoProcessCollector::new(collector_config));
-    /// let handler = ProcessMessageHandler::with_collector(db_manager, collector);
+    /// let handler = ProcessMessageHandler::with_collector(collector);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn with_collector(
-        database: Arc<Mutex<storage::DatabaseManager>>,
-        collector: Box<dyn ProcessCollector>,
-    ) -> Self {
+    pub fn with_collector(collector: Box<dyn ProcessCollector>) -> Self {
         Self {
-            database,
             collector,
             hasher: None,
         }
@@ -652,7 +623,6 @@ mod tests {
     use super::*;
     use collector_core::ProcessEvent;
     use std::time::SystemTime;
-    use tempfile::TempDir;
 
     /// Mock ProcessCollector for testing purposes.
     ///
@@ -828,14 +798,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_process_message_handler_creation() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
-        let handler = ProcessMessageHandler::new(db_manager);
+        let handler = ProcessMessageHandler::new();
 
         // Verify the handler was created with the default collector
         assert_eq!(handler.collector.name(), "sysinfo-collector");
@@ -848,13 +811,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_process_message_handler_with_custom_collector() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
         // Create custom collector configuration
         let collector_config = ProcessCollectionConfig {
             collect_enhanced_metadata: false,
@@ -864,7 +820,7 @@ mod tests {
         };
         let collector = Box::new(SysinfoProcessCollector::new(collector_config));
 
-        let handler = ProcessMessageHandler::with_collector(db_manager, collector);
+        let handler = ProcessMessageHandler::with_collector(collector);
 
         // Verify the handler was created with the custom collector
         assert_eq!(handler.collector.name(), "sysinfo-collector");
@@ -878,14 +834,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_detection_task_enumerate_processes() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
-        let handler = ProcessMessageHandler::new(db_manager);
+        let handler = ProcessMessageHandler::new();
 
         let task = DetectionTask::new_test_task("test-task", TaskType::EnumerateProcesses, None);
 
@@ -904,14 +853,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_detection_task_unsupported_type() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
-        let handler = ProcessMessageHandler::new(db_manager);
+        let handler = ProcessMessageHandler::new();
 
         let task = DetectionTask {
             task_id: "test-task".to_string(),
@@ -946,14 +888,7 @@ mod tests {
         use collector_core::ProcessEvent;
         use std::time::SystemTime;
 
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
-        let handler = ProcessMessageHandler::new(db_manager);
+        let handler = ProcessMessageHandler::new();
 
         // Create a test ProcessEvent
         let now = SystemTime::now();
@@ -1003,12 +938,7 @@ mod tests {
         use collector_core::ProcessEvent;
         use std::time::SystemTime;
 
-        let temp_dir = TempDir::new().expect("temp dir");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path).expect("db manager"),
-        ));
-        let handler = ProcessMessageHandler::new(db_manager);
+        let handler = ProcessMessageHandler::new();
 
         let now = SystemTime::now();
         let mut event = ProcessEvent {
@@ -1086,14 +1016,7 @@ mod tests {
     fn test_convert_process_to_record_legacy() {
         use sysinfo::System;
 
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
-        let handler = ProcessMessageHandler::new(db_manager);
+        let handler = ProcessMessageHandler::new();
 
         let mut system = System::new_all().expect("sysinfo starts");
         system.refresh_all();
@@ -1110,15 +1033,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_enumerate_processes_with_mock_collector() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
         let mock_collector = Box::new(MockProcessCollector::new());
-        let handler = ProcessMessageHandler::with_collector(db_manager, mock_collector);
+        let handler = ProcessMessageHandler::with_collector(mock_collector);
 
         let task = DetectionTask::new_test_task("test-task", TaskType::EnumerateProcesses, None);
 
@@ -1147,17 +1063,10 @@ mod tests {
 
     #[tokio::test]
     async fn test_enumerate_processes_with_collector_error() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
         let mock_collector = Box::new(MockProcessCollector::with_error(
             "System enumeration failed".to_string(),
         ));
-        let handler = ProcessMessageHandler::with_collector(db_manager, mock_collector);
+        let handler = ProcessMessageHandler::with_collector(mock_collector);
 
         let task = DetectionTask::new_test_task("test-task", TaskType::EnumerateProcesses, None);
 
@@ -1178,14 +1087,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_enumerate_processes_with_real_collector() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
-        let handler = ProcessMessageHandler::new(db_manager);
+        let handler = ProcessMessageHandler::new();
 
         let task = DetectionTask::new_test_task("test-task", TaskType::EnumerateProcesses, None);
 
@@ -1203,13 +1105,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_enumerate_processes_with_inaccessible_processes() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
         // Create mock processes with some inaccessible ones
         let now = SystemTime::now();
         let processes = vec![
@@ -1250,7 +1145,7 @@ mod tests {
         ];
 
         let mock_collector = Box::new(MockProcessCollector::new().with_processes(processes));
-        let handler = ProcessMessageHandler::with_collector(db_manager, mock_collector);
+        let handler = ProcessMessageHandler::with_collector(mock_collector);
 
         let task = DetectionTask::new_test_task("test-task", TaskType::EnumerateProcesses, None);
 
@@ -1284,13 +1179,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_process_collector_error_handling() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
         // Test different error types
         let error_cases = vec![
             (
@@ -1313,8 +1201,7 @@ mod tests {
 
         for (error, expected_message) in error_cases {
             let mock_collector = Box::new(MockProcessCollector::with_error(error.to_string()));
-            let handler =
-                ProcessMessageHandler::with_collector(Arc::clone(&db_manager), mock_collector);
+            let handler = ProcessMessageHandler::with_collector(mock_collector);
 
             let task =
                 DetectionTask::new_test_task("test-task", TaskType::EnumerateProcesses, None);
@@ -1340,14 +1227,7 @@ mod tests {
 
     #[test]
     fn test_process_event_conversion_edge_cases() {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ));
-
-        let handler = ProcessMessageHandler::new(db_manager);
+        let handler = ProcessMessageHandler::new();
 
         // Test with minimal process event
         let minimal_event = ProcessEvent {

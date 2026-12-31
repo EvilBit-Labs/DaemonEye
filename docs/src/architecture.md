@@ -118,7 +118,7 @@ Both stores are redb files.
 | Event store  | `daemoneye-agent` | Process records, detection rules, alerts and delivery rows        | `/var/lib/daemoneye/agent/processes.db`    |
 | Audit ledger | `procmond`        | A record of each collection batch and of `procmond`'s own actions | `/var/lib/daemoneye/collectors/audit.redb` |
 
-These are the Unix defaults. `procmond` also opens its own `--database` file (default `/var/lib/daemoneye/collectors/processes.db`) and keeps its write-ahead log in a `wal` directory beside it.
+These are the Unix defaults. `procmond` opens no event database. It keeps its write-ahead log in `--wal-dir` (default `/var/lib/daemoneye/collectors/wal`).
 
 The store carries a schema version tag and there are no migrations. Today an agent that finds a different version refuses to start; the export-then-rebuild path exists as a library function that no binary calls. See [core monitoring](technical/core-monitoring.md).
 

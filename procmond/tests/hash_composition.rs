@@ -23,37 +23,14 @@
     clippy::uninlined_format_args
 )]
 
-use daemoneye_lib::{
-    integrity::{HasherConfig, MultiAlgorithmHasher},
-    storage,
-};
+use daemoneye_lib::integrity::{HasherConfig, MultiAlgorithmHasher};
 use procmond::{
     ProcessEventSource, ProcessSourceConfig,
     monitor_collector::{ProcmondMonitorCollector, ProcmondMonitorConfig},
     process_collector::ProcessCollectionConfig,
 };
 use std::sync::Arc;
-use tempfile::{TempDir, tempdir};
-use tokio::sync::{Mutex, mpsc};
-
-/// Produce an in-memory-like `DatabaseManager` backed by a tempdir path.
-///
-/// `storage::DatabaseManager::new` is the same entry point procmond uses
-/// at startup; giving it a tempdir path exercises the real constructor
-/// without touching `/var/lib/daemoneye`.
-///
-/// Returns the [`TempDir`] alongside the database handle so the
-/// underlying directory lives as long as the database — dropping the
-/// `TempDir` before the handle would delete the backing files out from
-/// under redb.
-fn test_db() -> (TempDir, Arc<Mutex<storage::DatabaseManager>>) {
-    let dir = tempdir().expect("tempdir");
-    let path = dir.path().join("procmond-test.db");
-    let db = Arc::new(Mutex::new(
-        storage::DatabaseManager::new(path.display().to_string()).expect("db new"),
-    ));
-    (dir, db)
-}
+use tokio::sync::mpsc;
 
 #[tokio::test]
 async fn shared_arc_hasher_is_ptr_eq_across_holders() {
@@ -63,16 +40,9 @@ async fn shared_arc_hasher_is_ptr_eq_across_holders() {
         MultiAlgorithmHasher::new(HasherConfig::default()).expect("engine constructs cleanly"),
     );
 
-    // Inject into standalone-mode holder. Keep `_tmp_source` alive to
-    // preserve the backing tempdir for the database files.
-    let (_tmp_source, db_for_source) = test_db();
-    let event_source =
-        ProcessEventSource::with_config(db_for_source, ProcessSourceConfig::default())
-            .with_hasher(Some(Arc::clone(&engine)));
+    let event_source = ProcessEventSource::with_config(ProcessSourceConfig::default())
+        .with_hasher(Some(Arc::clone(&engine)));
 
-    // Inject into actor-mode holder. Keep `_tmp_actor` alive for the
-    // same reason.
-    let (_tmp_actor, db_for_actor) = test_db();
     let (_handle, rx) = ProcmondMonitorCollector::create_channel();
     let actor_config = ProcmondMonitorConfig {
         process_config: ProcessCollectionConfig {
@@ -81,7 +51,7 @@ async fn shared_arc_hasher_is_ptr_eq_across_holders() {
         },
         ..Default::default()
     };
-    let actor_collector = ProcmondMonitorCollector::new(db_for_actor, actor_config, rx)
+    let actor_collector = ProcmondMonitorCollector::new(actor_config, rx)
         .expect("actor collector constructs cleanly")
         .with_hasher(Some(Arc::clone(&engine)));
 
@@ -108,20 +78,15 @@ async fn shared_arc_hasher_is_ptr_eq_across_holders() {
 
 #[tokio::test]
 async fn no_hasher_is_propagated_cleanly() {
-    // When --compute-hashes is OFF, both holders must see `None`.
-    // This guards against an accidental "default to Some" regression.
-    let (_tmp_source, db) = test_db();
-    let source = ProcessEventSource::with_config(db, ProcessSourceConfig::default());
+    let source = ProcessEventSource::with_config(ProcessSourceConfig::default());
     assert!(
         source.hasher().is_none(),
         "ProcessEventSource::with_config must default to hasher: None"
     );
 
-    let (_tmp_actor, db_for_actor) = test_db();
     let (_handle, rx) = ProcmondMonitorCollector::create_channel();
-    let actor_collector =
-        ProcmondMonitorCollector::new(db_for_actor, ProcmondMonitorConfig::default(), rx)
-            .expect("actor constructs");
+    let actor_collector = ProcmondMonitorCollector::new(ProcmondMonitorConfig::default(), rx)
+        .expect("actor constructs");
     assert!(
         actor_collector.hasher().is_none(),
         "ProcmondMonitorCollector::new must default to hasher: None"

@@ -31,7 +31,6 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use common::{create_isolated_connector, create_test_event};
@@ -39,7 +38,6 @@ use daemoneye_lib::audit::entry::{Action, Entry, Kind};
 use daemoneye_lib::audit::event_hash::{BatchCheck, EventProjection, EventType, check_batch};
 use daemoneye_lib::audit::reader::LedgerReader;
 use daemoneye_lib::audit::verify::{Verification, VerifyOptions, verify};
-use daemoneye_lib::storage::DatabaseManager;
 use procmond::audit_writer::AuditWriter;
 use procmond::audit_writer::projection::{event_type, projection};
 use procmond::collector_audit::{CollectorAudit, CycleBatch, config_update, integrity_drift};
@@ -47,7 +45,7 @@ use procmond::event_bus_connector::{EventBusConnector, ProcessEventType};
 use procmond::monitor_collector::{ActorHandle, ProcmondMonitorCollector, ProcmondMonitorConfig};
 use procmond::wal::WalEntry;
 use tempfile::TempDir;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::mpsc;
 
 fn ledger_path(dir: &TempDir) -> PathBuf {
     dir.path().join("audit.redb")
@@ -308,14 +306,11 @@ async fn start_cycle_and_clean_stop_are_recorded_in_order() {
     let dir = TempDir::new().unwrap();
     let path = ledger_path(&dir);
     let (connector, _wal_dir) = create_isolated_connector().await;
-    let database = Arc::new(Mutex::new(
-        DatabaseManager::new(dir.path().join("events.redb")).unwrap(),
-    ));
 
     let (handle, receiver) = ProcmondMonitorCollector::create_channel();
     let mut config = ProcmondMonitorConfig::default();
     config.base_config.collection_interval = Duration::from_secs(1);
-    let mut collector = ProcmondMonitorCollector::new(database, config.clone(), receiver).unwrap();
+    let mut collector = ProcmondMonitorCollector::new(config.clone(), receiver).unwrap();
     collector.set_audit(started(&path));
     collector.set_event_bus_connector(connector);
 

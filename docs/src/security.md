@@ -59,7 +59,7 @@ The design is that `daemoneye-cli` reaches the agent over IPC only and opens no 
 
 Status: Implemented
 
-On Unix the agent's files are under `/var/lib/daemoneye/agent/` and `procmond`'s database, write-ahead log, audit ledger and key are under `/var/lib/daemoneye/collectors/`. With the directory owners described in [Getting Started](getting-started.md), the agent's account cannot replace the ledger or its key. The agent does not read the ledger.
+On Unix the agent's files are under `/var/lib/daemoneye/agent/` and `procmond`'s write-ahead log, audit ledger and key are under `/var/lib/daemoneye/collectors/`. With the directory owners described in [Getting Started](getting-started.md), the agent's account cannot replace the ledger or its key. The agent does not read the ledger.
 
 ## IPC trust boundary
 
