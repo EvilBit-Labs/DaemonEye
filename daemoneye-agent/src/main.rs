@@ -31,9 +31,9 @@ use ipc_server::IpcServerManager;
 #[command(about = "DaemonEye Detection and Alerting Orchestrator")]
 #[command(version)]
 struct Cli {
-    /// Database path
-    #[arg(short, long, default_value = daemoneye_lib::agent_path!("processes.db"))]
-    database: String,
+    /// Database path, overriding `database.path` from the configuration
+    #[arg(short, long)]
+    database: Option<std::path::PathBuf>,
 
     /// Log level
     #[arg(short, long, default_value = "info")]
@@ -72,8 +72,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let config_loader = config::ConfigLoader::new("daemoneye-agent");
     let mut config = config_loader.load()?;
 
-    // Override database path from CLI argument if provided
-    config.database.path = cli.database.into();
+    if let Some(path) = cli.database {
+        config.database.path = path;
+        // The loader validated the configured path, not this one.
+        config.validate()?;
+    }
 
     // Initialize telemetry
     let mut telemetry = telemetry::TelemetryCollector::new("daemoneye-agent".to_owned());

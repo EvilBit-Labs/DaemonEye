@@ -167,7 +167,7 @@ The operator inspects and adjusts the effective configuration. Precedence, highe
 2. **Validate** checks a configuration before it is used, with actionable messages. Invalid configuration must never apply silently.
 3. **Set** updates a value at the chosen layer. A change that weakens privacy or security, such as turning off argument masking, is called out and asks for confirmation.
 
-What exists today: `daemoneye-agent` and `daemoneye-cli` merge built-in defaults, the system TOML file, the user TOML file and component-prefixed environment variables, then validate the result when loading it. The CLI stub does not use the loaded values yet. The agent's `--database` flag has a default that always overwrites `database.path`, so file and environment values for that key have no effect.
+What exists today: `daemoneye-agent` and `daemoneye-cli` merge built-in defaults, the system TOML file, the user TOML file and component-prefixed environment variables, then validate the result when loading it. The CLI stub does not use the loaded values yet.
 
 ## Confirm by default
 

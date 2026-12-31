@@ -120,8 +120,6 @@ Both stores are redb files.
 
 These are the Unix defaults. `procmond` also opens its own `--database` file (default `/var/lib/daemoneye/collectors/processes.db`) and keeps its write-ahead log in a `wal` directory beside it.
 
-One defect affects the event store path: the agent overrides `database.path` from configuration with its `--database` default ([#428](https://github.com/EvilBit-Labs/daemoneye/issues/428)).
-
 The store carries a schema version tag and there are no migrations. Today an agent that finds a different version refuses to start; the export-then-rebuild path exists as a library function that no binary calls. See [core monitoring](technical/core-monitoring.md).
 
 The ledger is a BLAKE3 hash chain and RFC 6962 Merkle tree with Ed25519-signed checkpoints, written only by `procmond` ([ADR-0016](https://github.com/EvilBit-Labs/DaemonEye/blob/main/docs/adr/0016-the-ledger-commits-what-procmond-records.md)). Agent and CLI actions are not ledger entries. It is local evidence of alteration: someone with root who holds the signing key can rewrite it consistently, and only a checkpoint kept off the host detects that, for the history it covers.
