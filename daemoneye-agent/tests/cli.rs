@@ -185,6 +185,7 @@ fn opens_configured_database_path_when_flag_is_absent() -> Result<(), Box<dyn st
     let stderr = stderr_for_missing_database(&env_dir, None)?;
 
     assert!(stderr.contains("from-env"), "stderr: {stderr}");
+    assert!(stderr.contains("does not exist"), "stderr: {stderr}");
     Ok(())
 }
 
@@ -215,6 +216,7 @@ fn rejects_traversal_in_database_flag() -> Result<(), Box<dyn std::error::Error>
     let stderr = stderr_for_missing_database(&temp_dir.path().join("from-env"), Some(&flag_dir))?;
 
     assert!(stderr.contains("database.path"), "stderr: {stderr}");
+    assert!(stderr.contains("from-flag"), "stderr: {stderr}");
     Ok(())
 }
 
