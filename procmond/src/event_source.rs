@@ -205,16 +205,12 @@ impl Default for ProcessEventSource {
 impl ProcessEventSource {
     /// Creates a new process event source with the default configuration.
     ///
-    /// # Arguments
-    ///
-    ///
     /// # Examples
     ///
     /// ```rust,no_run
     /// use procmond::event_source::ProcessEventSource;
     ///
     /// let source = ProcessEventSource::new();
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn new() -> Self {
         let config = ProcessSourceConfig::default();
@@ -255,7 +251,6 @@ impl ProcessEventSource {
     ///     ..Default::default()
     /// };
     /// let source = ProcessEventSource::with_config(config);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_config(config: ProcessSourceConfig) -> Self {
         let backpressure_semaphore = Arc::new(Semaphore::new(config.max_events_in_flight));
@@ -321,7 +316,6 @@ impl ProcessEventSource {
     /// let collector_config = ProcessCollectionConfig::default();
     /// let collector = Box::new(SysinfoProcessCollector::new(collector_config));
     /// let source = ProcessEventSource::with_collector(config, collector);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_collector(
         config: ProcessSourceConfig,

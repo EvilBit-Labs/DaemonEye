@@ -62,7 +62,6 @@ pub use windows_collector::{WindowsCollectorConfig, WindowsProcessCollector};
 pub use daemoneye_lib::proto::{
     DetectionResult, DetectionTask, ProtoProcessRecord, ProtoTaskType, TaskType,
 };
-pub use daemoneye_lib::storage;
 
 use daemoneye_lib::ipc::IpcError;
 use std::sync::Arc;
@@ -143,9 +142,8 @@ const fn map_on_disk_state(
 /// # Error Handling
 ///
 /// All operations return `Result` types with appropriate error handling.
-/// Database errors, process enumeration failures, and IPC communication
+/// Process enumeration failures and IPC communication
 /// issues are properly propagated to the caller for appropriate handling.
-#[allow(dead_code)]
 pub struct ProcessMessageHandler {
     /// Process collector implementation for platform-agnostic process enumeration
     pub collector: Box<dyn ProcessCollector>,
@@ -179,16 +177,12 @@ impl ProcessMessageHandler {
     /// This constructor provides backward compatibility by using the default
     /// cross-platform process collector implementation.
     ///
-    /// # Arguments
-    ///
-    ///
     /// # Examples
     ///
     /// ```rust,no_run
     /// use procmond::ProcessMessageHandler;
     ///
     /// let handler = ProcessMessageHandler::new();
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn new() -> Self {
         let collector_config = ProcessCollectionConfig::default();
@@ -216,7 +210,6 @@ impl ProcessMessageHandler {
     /// let collector_config = ProcessCollectionConfig::default();
     /// let collector = Box::new(SysinfoProcessCollector::new(collector_config));
     /// let handler = ProcessMessageHandler::with_collector(collector);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_collector(collector: Box<dyn ProcessCollector>) -> Self {
         Self {

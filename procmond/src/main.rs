@@ -144,7 +144,7 @@ fn parse_interval(s: &str) -> Result<u64, String> {
 #[command(about = "DaemonEye Process Monitoring Daemon")]
 #[command(version)]
 struct Cli {
-    /// Directory for the event write-ahead log
+    /// Directory for the event write-ahead log, used when a broker socket is configured
     #[arg(long, default_value = daemoneye_lib::collectors_path!("wal"))]
     wal_dir: PathBuf,
 
