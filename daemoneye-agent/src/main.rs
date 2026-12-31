@@ -74,7 +74,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     if let Some(path) = cli.database {
         config.database.path = path;
-        // The loader validated the configured path, not this one.
         config.validate()?;
     }
 
