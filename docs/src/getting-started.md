@@ -45,7 +45,7 @@ sudo install -d -o "$(id -un)" -m 700 /var/lib/daemoneye/agent
 sudo install -d -o root -m 700 /var/lib/daemoneye/collectors
 ```
 
-The agent takes its database path only from `--database` and ignores `database.path` in the configuration ([#428](https://github.com/EvilBit-Labs/DaemonEye/issues/428)).
+The agent opens the event store at `database.path` from the configuration; `--database` overrides it when passed.
 
 ### daemoneye-agent
 

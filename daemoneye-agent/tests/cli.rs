@@ -23,7 +23,7 @@ fn prints_expected_greeting() -> Result<(), Box<dyn std::error::Error>> {
     let db_path = temp_dir.path().join("test.db");
 
     let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("daemoneye-agent"));
-    cmd.env("DAEMONEYE_AGENT_DATABASE_PATH", db_path.to_str().unwrap());
+    cmd.env("DAEMONEYE_AGENT_DATABASE__PATH", db_path.to_str().unwrap());
     // Enable test mode so the agent exits immediately after startup banner.
     cmd.env("DAEMONEYE_AGENT_TEST_MODE", "1");
 
@@ -150,6 +150,73 @@ fn handles_missing_database_gracefully() -> Result<(), Box<dyn std::error::Error
     }, {
         assert_snapshot!("daemoneye-agent_missing_database", stderr.as_ref());
     });
+    Ok(())
+}
+
+/// Starts the agent against a database directory that does not exist and returns stderr.
+/// The agent names the path it tried to open and exits before anything else starts.
+fn stderr_for_missing_database(
+    env_dir: &std::path::Path,
+    flag_dir: Option<&std::path::Path>,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let mut cmd = assert_cmd::Command::new(assert_cmd::cargo::cargo_bin!("daemoneye-agent"));
+    cmd.env("DAEMONEYE_AGENT_DATABASE__PATH", env_dir.join("test.db"))
+        .env_remove("DAEMONEYE_AGENT_TEST_MODE")
+        // A startup that found a usable path would run until killed.
+        .timeout(std::time::Duration::from_secs(60));
+    if let Some(dir) = flag_dir {
+        cmd.arg("--database").arg(dir.join("test.db"));
+    }
+    let output = cmd.output()?;
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    Ok(stderr)
+}
+
+#[test]
+fn opens_configured_database_path_when_flag_is_absent() -> Result<(), Box<dyn std::error::Error>> {
+    // A privileged run is refused before it reaches the database.
+    if daemoneye_lib::privilege_check::check_current_process().is_err() {
+        return Ok(());
+    }
+    let temp_dir = TempDir::new()?;
+    let env_dir = temp_dir.path().join("from-env");
+
+    let stderr = stderr_for_missing_database(&env_dir, None)?;
+
+    assert!(stderr.contains("from-env"), "stderr: {stderr}");
+    assert!(stderr.contains("does not exist"), "stderr: {stderr}");
+    Ok(())
+}
+
+#[test]
+fn database_flag_overrides_configured_path() -> Result<(), Box<dyn std::error::Error>> {
+    if daemoneye_lib::privilege_check::check_current_process().is_err() {
+        return Ok(());
+    }
+    let temp_dir = TempDir::new()?;
+    let env_dir = temp_dir.path().join("from-env");
+    let flag_dir = temp_dir.path().join("from-flag");
+
+    let stderr = stderr_for_missing_database(&env_dir, Some(&flag_dir))?;
+
+    assert!(stderr.contains("from-flag"), "stderr: {stderr}");
+    assert!(!stderr.contains("from-env"), "stderr: {stderr}");
+    Ok(())
+}
+
+#[test]
+fn rejects_traversal_in_database_flag() -> Result<(), Box<dyn std::error::Error>> {
+    if daemoneye_lib::privilege_check::check_current_process().is_err() {
+        return Ok(());
+    }
+    let temp_dir = TempDir::new()?;
+    let flag_dir = temp_dir.path().join("a").join("..").join("from-flag");
+
+    let stderr = stderr_for_missing_database(&temp_dir.path().join("from-env"), Some(&flag_dir))?;
+
+    assert!(stderr.contains("database.path"), "stderr: {stderr}");
+    assert!(stderr.contains("from-flag"), "stderr: {stderr}");
     Ok(())
 }
 
