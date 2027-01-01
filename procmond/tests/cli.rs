@@ -58,14 +58,36 @@ fn creates_the_wal_dir_in_broker_mode() -> Result<(), Box<dyn std::error::Error>
     while !wal_dir.is_dir() && Instant::now() < deadline && child.try_wait()?.is_none() {
         std::thread::sleep(Duration::from_millis(50));
     }
+    let exited = child.try_wait()?;
     child.kill()?;
     child.wait()?;
 
     assert!(
         wal_dir.is_dir(),
-        "procmond did not create {}",
+        "procmond did not create {} (exited early: {exited:?})",
         wal_dir.display()
     );
+    Ok(())
+}
+
+#[test]
+fn refuses_a_wal_dir_another_instance_holds() -> Result<(), Box<dyn std::error::Error>> {
+    let temp_dir = TempDir::new()?;
+    // Holding the lock here stands in for a running procmond.
+    let lock = std::fs::File::create(temp_dir.path().join("procmond.lock"))?;
+    lock.try_lock()?;
+
+    assert_cmd::Command::new(assert_cmd::cargo::cargo_bin!("procmond"))
+        .arg("--wal-dir")
+        .arg(temp_dir.path())
+        .env(
+            "DAEMONEYE_BROKER_SOCKET",
+            temp_dir.path().join("broker.sock"),
+        )
+        .timeout(Duration::from_secs(30))
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("already using"));
     Ok(())
 }
 
@@ -74,10 +96,13 @@ fn accepts_log_level() -> Result<(), Box<dyn std::error::Error>> {
     let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("procmond"));
     cmd.arg("--log-level").arg("debug");
 
-    // The command should start but we'll kill it quickly
+    // With no path flags procmond starts and keeps running until killed.
     let mut child = cmd.spawn()?;
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(500));
+    let exited = child.try_wait()?;
     child.kill()?;
+    child.wait()?;
+    assert!(exited.is_none(), "procmond exited early: {exited:?}");
 
     Ok(())
 }

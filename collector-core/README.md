@@ -273,7 +273,8 @@ let config = ProcmondMonitorConfig {
     lifecycle_config: LifecycleTrackingConfig::default(),
 };
 
-let monitor_collector = ProcmondMonitorCollector::new(database, config).await?;
+let (_actor_handle, message_receiver) = ProcmondMonitorCollector::create_channel();
+let monitor_collector = ProcmondMonitorCollector::new(config, message_receiver)?;
 
 // Use as EventSource
 let mut collector = Collector::new(CollectorConfig::default());
@@ -327,11 +328,6 @@ use procmond::{ProcmondMonitorCollector, ProcmondMonitorConfig};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Create database manager
-    let database = Arc::new(Mutex::new(DatabaseManager::new(
-        "/var/lib/daemoneye/audit.db",
-    )?));
-
     // Configure procmond monitor collector
     let config = ProcmondMonitorConfig {
         base_config: MonitorCollectorConfig {
@@ -354,7 +350,8 @@ async fn main() -> anyhow::Result<()> {
     };
 
     // Create monitor collector
-    let monitor_collector = ProcmondMonitorCollector::new(database, config).await?;
+    let (_actor_handle, message_receiver) = ProcmondMonitorCollector::create_channel();
+    let monitor_collector = ProcmondMonitorCollector::new(config, message_receiver)?;
 
     // Create main collector
     let collector_config = CollectorConfig::new()

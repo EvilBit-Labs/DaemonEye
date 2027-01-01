@@ -296,7 +296,27 @@ pub async fn main() -> anyhow::Result<()> {
             e
         })?;
 
-        let mut event_bus_connector = EventBusConnector::new(wal_dir.clone()).await?;
+        // The WAL takes no lock of its own: this file is what stops a second procmond on the same
+        // directory. Held until the process exits.
+        let wal_lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(wal_dir.join("procmond.lock"))
+            .with_context(|| format!("failed to open the lock file in {}", wal_dir.display()))?;
+        match wal_lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => {
+                anyhow::bail!("another procmond is already using {}", wal_dir.display())
+            }
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(e).with_context(|| format!("failed to lock {}", wal_dir.display()));
+            }
+        }
+
+        let mut event_bus_connector = EventBusConnector::new(wal_dir.clone())
+            .await
+            .with_context(|| format!("failed to open the WAL in {}", wal_dir.display()))?;
 
         // Attempt to connect to the broker
         match event_bus_connector.connect().await {
@@ -404,7 +424,11 @@ pub async fn main() -> anyhow::Result<()> {
             );
             e
         })?;
-        let mut collector_event_bus = EventBusConnector::new(collector_wal_dir).await?;
+        let mut collector_event_bus = EventBusConnector::new(collector_wal_dir.clone())
+            .await
+            .with_context(|| {
+                format!("failed to open the WAL in {}", collector_wal_dir.display())
+            })?;
 
         // Open the audit ledger and record this start. A ledger that cannot be opened does not
         // stop collection; it shows as degraded health.

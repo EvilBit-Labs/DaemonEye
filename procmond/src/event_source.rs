@@ -59,7 +59,6 @@ type BatchResult = Result<BatchOutcome, (anyhow::Error, Vec<CollectionEvent>)>;
 /// │  ┌─────────────────────────────────────────────────────────┐ │
 /// │  │  ProcessMessageHandler (existing logic)                │ │
 /// │  │  - Process enumeration via sysinfo                     │ │
-/// │  │  - Database operations                                 │ │
 /// │  │  - Process record conversion                           │ │
 /// │  └─────────────────────────────────────────────────────────┘ │
 /// │  ┌─────────────────────────────────────────────────────────┐ │
