@@ -54,7 +54,7 @@ The code is the authority on what is built. When a document disagrees with the c
 - [CODING_STANDARDS.md](CODING_STANDARDS.md) holds the defect classes code here must avoid. Read it before writing or reviewing code, and update it when a change establishes or retires a rule.
 - [REVIEW.md](REVIEW.md) holds this repository's review policy, including what not to flag. Read it before reviewing code, and update it when that policy changes.
 - [GOTCHAS.md](GOTCHAS.md) holds traps that cost real time: CI differences, pre-commit behavior, clippy and rustdoc lint traps.
-- Rust 2024, MSRV 1.95. `unsafe_code = "forbid"` and `warnings = "deny"` at workspace level; an `allow` needs a written justification. `rustfmt` at 119 columns. `thiserror` for structured errors, `anyhow` for context. Tokio for async, `tracing` for logs.
+- Rust 2024, MSRV 1.95. `unsafe_code = "forbid"` and `warnings = "deny"` at workspace level; an `allow` needs a written justification. `rustfmt` at its default 100 columns. `thiserror` for structured errors, `anyhow` for context. Tokio for async, `tracing` for logs.
 - Input: treat all external input as untrusted, validate early, put a length limit on every variable-length input, and prefer typed parsers to regex. Use newtypes with `TryFrom` for domain values (ports, PIDs, timestamps). Use `checked_*`, `saturating_*` or explicit `wrapping_*` arithmetic in security-sensitive calculations.
 - Dependencies: commit `Cargo.lock` (`resolver = "3"`), pin security-critical crates, `default-features = false`, git dependencies pinned to a commit SHA. Run `cargo audit` and `cargo deny`.
 - Review is by the maintainer, with coderabbit.ai as the primary automated reviewer.
@@ -68,7 +68,7 @@ just fmt          # Format all code
 just lint         # fmt-check + clippy + lint-justfile
 just build        # Build all binaries
 just test         # Run all tests
-just ci-check     # The full local gate; run before committing
+just ci-check     # The full local gate, over 10 minutes; run in the background, for substantial changes
 just format-docs  # Format markdown
 
 gh run list --branch <branch> --limit 5   # CI status

@@ -134,7 +134,7 @@ lint-justfile:
 
 alias lint-just := lint-justfile
 
-# `lint-md` is intentionally NOT in the default `lint` chain. The repo has pre-existing markdownlint violations across third-party skill docs (.claude/skills/**), and older mdbook content. Run `just lint-md` on-demand when doing a focused docs pass; a cleanup ticket will re-enable it here once the backlog is resolved.
+# `lint-md` is intentionally NOT in the default `lint` chain. The repo has pre-existing markdownlint violations in older mdbook content. Run `just lint-md` on-demand when doing a focused docs pass; a cleanup ticket will re-enable it here once the backlog is resolved.
 [group('format')]
 lint: lint-rust lint-rustdoc lint-actions lint-justfile
 
@@ -151,11 +151,6 @@ check: pre-commit-run lint test-check
 [private]
 pre-commit-run:
     @{{ mise_exec }} pre-commit run -a
-
-# Format a single file (for pre-commit hooks)
-[group('format')]
-format-files +FILES:
-    @{{ mise_exec }} prettier --write --config .prettierrc.json {{ FILES }}
 
 # =============================================================================
 # BUILDING AND TESTING

@@ -121,7 +121,6 @@ docs/book/
 .envrc
 .direnv/
 
-megalinter-reports/
 
 # Override global gitignore
 !bin/
@@ -132,14 +131,10 @@ megalinter-reports/
 .claude.local.md
 .full-review
 docs/plans
-.cursor/commands
 .github/prompts
 
 .worktrees/
-**/tessl__*
 **/*.local.md
-.tessl/tiles/
-.tessl/plugins/
 **/*.local.*
 .context/
 todos/
