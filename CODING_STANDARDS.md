@@ -17,7 +17,7 @@ The `[workspace.lints]` table in [Cargo.toml](Cargo.toml) already rejects unsafe
 
 ## Errors and configuration
 
-- **Failure stays visible.** A failure, or work that was skipped, must not be reported as success, replaced by a default or sentinel value, or reduced to a log line. The caller and the operator must be able to see degraded state.
+- **Failure stays visible.** A failure, or work that was skipped, must not be reported as success, replaced by a default or sentinel value, or reduced to a log line. The caller and the operator must be able to see degraded state. A file or resource that could not be examined is not absent: decide absence from the error the read or stat itself returns, not from an existence pre-check that reports every failure as missing.
 - **Every option does something.** An accepted option, flag or config field must change behaviour, and a test must show the effect, not only that the value parses.
 
 ## Concurrency and resources
