@@ -57,6 +57,8 @@ tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# Token elevation and privilege state
+token-privilege = { workspace = true }
 # Windows-specific dependencies using third-party crates
 # Enhanced sysinfo is already included in main dependencies
 # windows-rs for safe Windows API bindings
