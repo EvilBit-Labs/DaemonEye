@@ -25,6 +25,7 @@ The `[workspace.lints]` table in [Cargo.toml](Cargo.toml) already rejects unsafe
 - **Check and act together.** A check and the action that depends on it are atomic, or the check is repeated after the lock is reacquired.
 - **No async guard across an await.** Do not hold a Tokio lock guard across an `.await` unless serializing that section is the intent, and say so in a comment when it is. The `await_holding_lock` lint catches only guards that are not async-aware, so this case reaches review.
 - **One deadline per wait.** A wait or long evaluation has one overall deadline. A timeout that restarts on every message, or no timeout, is not a bound.
+- **An unread handle may still be holding something.** Before removing a handle nothing reads, check what acquiring it did: an exclusive lock, a bound socket, a created directory or a refusal to start. If other code or another process relied on that effect, replace it explicitly and test the replacement.
 - **Bound by what is open.** Work and storage are bounded by open or pending items, not by retained history, most of all under a write lock. A new path respects the caps that already exist. See [unmeasurable-memory-ceilings-are-not-bounds](docs/solutions/best-practices/unmeasurable-memory-ceilings-are-not-bounds.md).
 
 ## Storage and durability
