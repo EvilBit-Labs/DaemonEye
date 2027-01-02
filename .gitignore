@@ -136,10 +136,7 @@ docs/plans
 .github/prompts
 
 .worktrees/
-**/tessl__*
 **/*.local.md
-.tessl/tiles/
-.tessl/plugins/
 **/*.local.*
 .context/
 todos/
