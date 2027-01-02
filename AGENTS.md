@@ -68,7 +68,7 @@ just fmt          # Format all code
 just lint         # fmt-check + clippy + lint-justfile
 just build        # Build all binaries
 just test         # Run all tests
-just ci-check     # The full local gate; run before committing
+just ci-check     # The full local gate, over 10 minutes; run in the background, for substantial changes
 just format-docs  # Format markdown
 
 gh run list --branch <branch> --limit 5   # CI status
