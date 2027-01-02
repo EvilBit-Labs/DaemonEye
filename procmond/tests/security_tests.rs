@@ -1383,6 +1383,11 @@ async fn test_detect_privileges_infallible() {
         !platform_str.is_empty(),
         "Platform display should be non-empty"
     );
+    #[cfg(target_os = "windows")]
+    assert!(
+        !ctx.degraded_mode,
+        "the token queries should succeed on a real Windows process"
+    );
 
     // If not degraded, capabilities should be meaningful
     if ctx.degraded_mode {

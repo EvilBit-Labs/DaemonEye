@@ -124,18 +124,21 @@ impl std::fmt::Debug for CollectorAudit {
 }
 
 impl CollectorAudit {
-    /// Records the start of this process and the privileges it detected.
+    /// Records the start of this process and the privileges it detected. `None` means
+    /// detection failed, so no privileges entry is written: an empty one would attest that
+    /// the process holds none.
     #[must_use]
-    pub fn start(mut writer: AuditWriter, privilege_names: Vec<String>) -> Self {
+    pub fn start(mut writer: AuditWriter, privilege_names: Option<Vec<String>>) -> Self {
         // A failed append is counted by the writer and shows in `degraded`.
         let _started = writer.append_action(Action::ProcessStart {
             pid: std::process::id(),
         });
-        match Privileges::new(privilege_names) {
-            Ok(privileges) => {
+        match privilege_names.map(Privileges::new) {
+            Some(Ok(privileges)) => {
                 let _recorded = writer.append_action(Action::PrivilegesDetected { privileges });
             }
-            Err(e) => warn!(error = %e, "Detected privileges do not fit an audit entry"),
+            Some(Err(e)) => warn!(error = %e, "Detected privileges do not fit an audit entry"),
+            None => warn!("Privilege detection failed; the audit ledger records no privileges"),
         }
         Self {
             writer: Some(writer),
@@ -347,7 +350,7 @@ mod tests {
     async fn degraded_until_an_append_succeeds() {
         let dir = tempfile::TempDir::new().unwrap();
         let writer = AuditWriter::open(&dir.path().join("audit.redb"), false);
-        let mut audit = CollectorAudit::start(writer, Vec::new());
+        let mut audit = CollectorAudit::start(writer, Some(Vec::new()));
         assert_eq!(audit.degraded(), None);
 
         audit.writer.as_ref().unwrap().fail_next_commits(1);
@@ -365,7 +368,7 @@ mod tests {
     async fn quarantined_files_write_one_gap_and_none_write_nothing() {
         let dir = tempfile::TempDir::new().unwrap();
         let writer = AuditWriter::open(&dir.path().join("audit.redb"), false);
-        let mut audit = CollectorAudit::start(writer, Vec::new());
+        let mut audit = CollectorAudit::start(writer, Some(Vec::new()));
         let root = |a: &CollectorAudit| a.writer.as_ref().unwrap().root();
         let before = root(&audit);
 

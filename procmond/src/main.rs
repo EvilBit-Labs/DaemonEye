@@ -185,7 +185,6 @@ pub async fn main() -> anyhow::Result<()> {
     let config_loader = config::ConfigLoader::new("procmond");
     let config = config_loader.load()?;
 
-    // Detect security privileges early. The call logs what it finds and never fails.
     let security_ctx = detect_privileges();
 
     // Initialize telemetry
@@ -420,7 +419,8 @@ pub async fn main() -> anyhow::Result<()> {
         // Open the audit ledger and record this start. A ledger that cannot be opened does not
         // stop collection; it shows as degraded health.
         let audit_config = config.audit.clone();
-        let privilege_names = security_ctx.capabilities.clone();
+        let privilege_names =
+            (!security_ctx.degraded_mode).then(|| security_ctx.capabilities.clone());
         let mut audit = tokio::task::spawn_blocking(move || {
             let writer = AuditWriter::open(&audit_config.ledger_path, audit_config.signing_enabled);
             CollectorAudit::start(writer, privilege_names)

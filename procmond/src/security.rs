@@ -244,14 +244,11 @@ fn detect_macos_privileges() -> SecurityContext {
     }
 }
 
-/// The Windows privilege that lets a process open any other process.
 #[cfg(any(target_os = "windows", test))]
 const SE_DEBUG: &str = "SeDebugPrivilege";
 
-/// Windows-specific privilege detection.
-///
-/// Reads the process token through the `token-privilege` crate. It changes nothing:
-/// a privilege the token holds disabled stays disabled.
+/// Windows-specific privilege detection. Read-only: a privilege the token holds
+/// disabled stays disabled.
 #[cfg(target_os = "windows")]
 fn detect_windows_privileges() -> SecurityContext {
     let debug_privilege = token_privilege::enumerate_privileges().map(|privileges| {
@@ -263,8 +260,6 @@ fn detect_windows_privileges() -> SecurityContext {
     windows_context(token_privilege::is_elevated(), debug_privilege)
 }
 
-/// Builds the Windows context from the two token queries.
-///
 /// `debug_privilege` is `None` when the token does not hold `SeDebugPrivilege`, and
 /// otherwise whether the privilege is enabled. The capability names are also written
 /// to the audit ledger, which rejects a name over 32 bytes.
@@ -291,15 +286,16 @@ fn windows_context<E: fmt::Display>(
         Some(false) => {
             capabilities.push(format!("{SE_DEBUG} (disabled)"));
             warn!(
-                "SeDebugPrivilege is held but not enabled, so details of other accounts' \
-                 processes may be unavailable. An elevated administrator token holds it \
-                 disabled; a LocalSystem service has it enabled"
+                "SeDebugPrivilege is held but not enabled, as on an elevated administrator \
+                 token, and procmond does not enable it, so details of other accounts' \
+                 processes may be unavailable. Start procmond under a token that has the \
+                 privilege enabled, as the LocalSystem account's does"
             );
         }
         None => warn!(
             "SeDebugPrivilege is not held, so details of other accounts' processes may be \
-             unavailable. Run procmond as a LocalSystem service, or under an account \
-             granted the \"Debug programs\" user right"
+             unavailable. Start procmond under a token that has the privilege enabled, as \
+             the LocalSystem account's does"
         ),
     }
 

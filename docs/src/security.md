@@ -27,7 +27,7 @@ Three binaries run separately. `procmond` collects, `daemoneye-agent` detects an
 
 Status: Implemented
 
-`procmond` detects what it was started with and changes nothing: `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH` on Linux, UID 0 on macOS and FreeBSD. On Windows it reports whether the token is elevated and whether `SeDebugPrivilege` is enabled, held but disabled, or absent; only an enabled privilege counts as full process access, and `procmond` does not enable it. A platform reports degraded mode only when the query itself fails. These findings are logged at info and warn level, so they appear only when `RUST_LOG` enables those levels. It runs with whatever privileges its parent gave it for its whole life.
+`procmond` detects what it was started with and changes nothing: `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH` on Linux, UID 0 on macOS and FreeBSD. On Windows it reports whether the token is elevated and whether `SeDebugPrivilege` is enabled, held but disabled, or absent; only an enabled privilege counts as full process access, and `procmond` does not enable it. Degraded mode means the query failed or the platform is not recognised, and the audit ledger then records no privileges entry. These findings are logged at info and warn level, so they appear only when `RUST_LOG` enables those levels. It runs with whatever privileges its parent gave it for its whole life.
 
 ### procmond privilege manager
 
