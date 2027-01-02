@@ -144,7 +144,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // wait for all expected collectors to register, then transition through:
     // Loading -> Ready -> SteadyState
 
-    // A missing collectors file means no collectors; any other load failure stops startup.
     let collectors_config_path = std::path::Path::new(DEFAULT_COLLECTORS_CONFIG_PATH);
     let collectors_config = match CollectorsConfig::load_optional(collectors_config_path) {
         Ok(loaded_config) => loaded_config,

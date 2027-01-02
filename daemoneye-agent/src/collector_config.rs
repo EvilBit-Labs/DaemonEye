@@ -73,7 +73,7 @@ pub enum CollectorConfigError {
     #[error("binary for collector '{id}' not found: {path}")]
     BinaryNotFound { id: String, path: PathBuf },
 
-    /// Collector binary exists but has no execute bit.
+    /// Collector binary path is not a regular file or has no execute bit.
     #[error("binary for collector '{id}' is not executable: {path}")]
     BinaryNotExecutable { id: String, path: PathBuf },
 
@@ -276,7 +276,7 @@ impl CollectorsConfig {
         let path = binary.to_path_buf();
 
         match std::fs::metadata(binary) {
-            Ok(metadata) if is_executable(&metadata) => Ok(()),
+            Ok(metadata) if metadata.is_file() && is_executable(&metadata) => Ok(()),
             Ok(_) => Err(CollectorConfigError::BinaryNotExecutable { id, path }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 Err(CollectorConfigError::BinaryNotFound { id, path })
@@ -684,7 +684,7 @@ mod tests {
 
         let result = CollectorsConfig::load_optional(dir.path());
 
-        assert!(result.is_err());
+        assert!(matches!(result, Err(CollectorConfigError::IoError(_))));
     }
 
     // A path beneath a regular file fails with ENOTDIR, which `Path::exists` reports as absent.
@@ -810,8 +810,23 @@ mod tests {
 
         let err = enabled_collector_at(file.path()).validate().unwrap_err();
 
-        assert!(!matches!(err, CollectorConfigError::BinaryNotFound { .. }));
+        assert!(matches!(
+            err,
+            CollectorConfigError::BinaryNotExecutable { .. }
+        ));
         assert!(err.to_string().contains("probe"), "{err}");
+    }
+
+    #[test]
+    fn test_directory_as_binary_fails_validation() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let err = enabled_collector_at(dir.path()).validate().unwrap_err();
+
+        assert!(matches!(
+            err,
+            CollectorConfigError::BinaryNotExecutable { .. }
+        ));
     }
 
     // A path beneath a regular file fails to stat with ENOTDIR, not ENOENT.
@@ -825,7 +840,11 @@ mod tests {
             .validate()
             .unwrap_err();
 
-        assert!(!matches!(err, CollectorConfigError::BinaryNotFound { .. }));
+        assert!(matches!(
+            &err,
+            CollectorConfigError::BinaryUnreadable { source, .. }
+                if source.kind() == std::io::ErrorKind::NotADirectory
+        ));
         assert!(err.to_string().contains("probe"), "{err}");
     }
 }
