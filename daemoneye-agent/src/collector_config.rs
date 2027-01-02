@@ -1,9 +1,10 @@
 //! Collector configuration for daemoneye-agent.
 //!
-//! This module handles loading and validating collector configurations from
-//! [`DEFAULT_COLLECTORS_CONFIG_PATH`]. The configuration defines which collectors
-//! the agent expects, their binary paths, and collector-specific settings. A
-//! missing file means no collectors; a file that cannot be loaded is an error.
+//! This module loads and validates the collector configuration; the agent reads
+//! it from [`DEFAULT_COLLECTORS_CONFIG_PATH`]. The configuration defines which
+//! collectors the agent expects, their binary paths, and collector-specific
+//! settings. [`CollectorsConfig::load_optional`] treats a missing file as no
+//! collectors; any other load failure is an error.
 //!
 //! # Configuration Format
 //!
@@ -26,9 +27,6 @@
 //!   ]
 //! }
 //! ```
-
-// Module items will be used when main.rs integrates the loading state machine (Task #15)
-#![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -73,7 +71,7 @@ pub enum CollectorConfigError {
     #[error("binary for collector '{id}' not found: {path}")]
     BinaryNotFound { id: String, path: PathBuf },
 
-    /// Collector binary path is not a regular file or has no execute bit.
+    /// Collector binary path is not a regular file or, on Unix, has no execute bit.
     #[error("binary for collector '{id}' is not executable: {path}")]
     BinaryNotExecutable { id: String, path: PathBuf },
 
@@ -145,13 +143,14 @@ const fn default_heartbeat_interval() -> u64 {
     DEFAULT_HEARTBEAT_INTERVAL_SECS
 }
 
-/// Whether any execute bit is set. Windows has no execute bit, so every file passes.
+/// Whether any execute bit is set.
 #[cfg(unix)]
 fn is_executable(metadata: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
     metadata.permissions().mode() & 0o111 != 0
 }
 
+/// Windows has no execute bit, so every file passes.
 #[cfg(not(unix))]
 const fn is_executable(_metadata: &std::fs::Metadata) -> bool {
     true
@@ -165,11 +164,13 @@ impl CollectorsConfig {
     /// Returns an error if:
     /// - The file does not exist or cannot be read
     /// - The JSON is malformed or contains an unknown key
-    /// - Validation fails (e.g., duplicate IDs, invalid paths)
+    /// - Validation fails (e.g., duplicate IDs, or an enabled collector's binary that is
+    ///   missing, not an executable regular file, or cannot be examined)
     pub fn load_from_file(path: &Path) -> Result<Self, CollectorConfigError> {
         // Read without an `exists()` pre-check: that reports any stat failure as absence.
         let content = std::fs::read_to_string(path).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
+            // A dangling symlink also reads as not found; the link itself shows a file was intended.
+            if e.kind() == std::io::ErrorKind::NotFound && path.symlink_metadata().is_err() {
                 CollectorConfigError::FileNotFound {
                     path: path.to_path_buf(),
                 }
@@ -194,7 +195,7 @@ impl CollectorsConfig {
     ///
     /// # Errors
     ///
-    /// Returns every [`Self::load_from_file`] error except a missing file.
+    /// Returns every [`Self::load_from_file`] error except [`CollectorConfigError::FileNotFound`].
     pub fn load_optional(path: &Path) -> Result<Self, CollectorConfigError> {
         match Self::load_from_file(path) {
             Err(CollectorConfigError::FileNotFound { .. }) => {
@@ -270,7 +271,7 @@ impl CollectorsConfig {
         Ok(())
     }
 
-    /// Validate that a binary path exists and is executable.
+    /// Require a regular file, with an execute bit on Unix.
     fn validate_binary_path(binary: &Path, collector_id: &str) -> Result<(), CollectorConfigError> {
         let id = collector_id.to_owned();
         let path = binary.to_path_buf();
@@ -538,6 +539,22 @@ mod tests {
     }
 
     #[test]
+    fn test_validation_zero_heartbeat_interval() {
+        let json = r#"{
+            "collectors": [
+                {"id": "test", "collector_type": "test", "binary_path": "/bin/test", "heartbeat_interval_secs": 0, "enabled": false}
+            ]
+        }"#;
+
+        let config: CollectorsConfig = serde_json::from_str(json).unwrap();
+
+        assert!(matches!(
+            config.validate(),
+            Err(CollectorConfigError::ValidationError { message }) if message.contains("heartbeat_interval_secs")
+        ));
+    }
+
+    #[test]
     fn test_enabled_collectors_filter() {
         let json = r#"{
             "collectors": [
@@ -687,11 +704,11 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(CollectorConfigError::ValidationError { .. })
+            Err(CollectorConfigError::ValidationError { message }) if message.contains("startup_timeout_secs")
         ));
     }
 
-    // The I/O error kind for reading a directory differs between Unix and Windows.
+    // Only the variant is asserted: the I/O error kind for reading a directory differs by OS.
     #[test]
     fn test_load_optional_refuses_a_directory() {
         let dir = tempfile::tempdir().unwrap();
@@ -709,16 +726,23 @@ mod tests {
 
         let result = CollectorsConfig::load_optional(&file.path().join("collectors.json"));
 
-        assert!(matches!(result, Err(CollectorConfigError::IoError(_))));
+        assert!(matches!(
+            result,
+            Err(CollectorConfigError::IoError(e)) if e.kind() == std::io::ErrorKind::NotADirectory
+        ));
     }
 
-    #[cfg(windows)]
+    // The link exists, so its missing target is a broken deployment, not an absent file.
+    #[cfg(unix)]
     #[test]
-    fn test_default_path_is_under_program_data() {
-        assert_eq!(
-            DEFAULT_COLLECTORS_CONFIG_PATH,
-            r"C:\ProgramData\DaemonEye\config\collectors.json"
-        );
+    fn test_dangling_symlink_config_is_not_treated_as_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("collectors.json");
+        std::os::unix::fs::symlink(dir.path().join("gone.json"), &link).unwrap();
+
+        let result = CollectorsConfig::load_optional(&link);
+
+        assert!(matches!(result, Err(CollectorConfigError::IoError(_))));
     }
 
     #[test]
@@ -756,7 +780,7 @@ mod tests {
     fn test_unknown_top_level_key_is_a_parse_error() {
         let result = serde_json::from_str::<CollectorsConfig>(r#"{"colectors": []}"#);
 
-        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("unknown field"));
     }
 
     #[test]
@@ -769,7 +793,7 @@ mod tests {
 
         let result = serde_json::from_str::<CollectorsConfig>(json);
 
-        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("unknown field"));
     }
 
     #[test]

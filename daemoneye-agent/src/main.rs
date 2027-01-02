@@ -77,6 +77,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         config.validate()?;
     }
 
+    // Before the broker and IPC server start, so a bad file stops startup with no socket bound.
+    let collectors_config_path = std::path::Path::new(DEFAULT_COLLECTORS_CONFIG_PATH);
+    let collectors_config =
+        CollectorsConfig::load_optional(collectors_config_path).map_err(|e| {
+            format!(
+                "failed to load collectors configuration {}: {e}",
+                collectors_config_path.display()
+            )
+        })?;
+
     // Initialize telemetry
     let mut telemetry = telemetry::TelemetryCollector::new("daemoneye-agent".to_owned());
 
@@ -140,26 +150,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // =========================================================================
     // Loading State Coordination
     // =========================================================================
-    // The agent starts in Loading state. We load the collectors configuration,
-    // wait for all expected collectors to register, then transition through:
+    // The agent starts in Loading state. We wait for all expected collectors
+    // to register, then transition through:
     // Loading -> Ready -> SteadyState
-
-    let collectors_config_path = std::path::Path::new(DEFAULT_COLLECTORS_CONFIG_PATH);
-    let collectors_config = match CollectorsConfig::load_optional(collectors_config_path) {
-        Ok(loaded_config) => loaded_config,
-        Err(e) => {
-            error!(
-                path = %collectors_config_path.display(),
-                error = %e,
-                "Failed to load collectors configuration"
-            );
-            return Err(format!(
-                "failed to load collectors configuration {}: {e}",
-                collectors_config_path.display()
-            )
-            .into());
-        }
-    };
 
     let expected_count = collectors_config.enabled_collectors().count();
 
@@ -167,7 +160,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         config_path = %collectors_config_path.display(),
         total_collectors = collectors_config.collectors.len(),
         enabled_collectors = expected_count,
-        "Loaded collectors configuration"
+        "Expecting collectors"
     );
 
     // Set the collectors configuration on the broker manager
