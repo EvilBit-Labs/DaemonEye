@@ -185,21 +185,8 @@ pub async fn main() -> anyhow::Result<()> {
     let config_loader = config::ConfigLoader::new("procmond");
     let config = config_loader.load()?;
 
-    // Detect security privileges early (infallible - returns degraded on failure)
+    // Detect security privileges early. The call logs what it finds and never fails.
     let security_ctx = detect_privileges();
-    if security_ctx.degraded_mode {
-        warn!(
-            platform = %security_ctx.platform,
-            "Running in degraded mode - some process metadata may be unavailable"
-        );
-    } else {
-        info!(
-            platform = %security_ctx.platform,
-            capabilities = ?security_ctx.capabilities,
-            full_access = security_ctx.has_full_process_access,
-            "Security context detected"
-        );
-    }
 
     // Initialize telemetry
     let mut telemetry = telemetry::TelemetryCollector::new("procmond".to_owned());
