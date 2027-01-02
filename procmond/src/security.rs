@@ -252,12 +252,27 @@ const SE_DEBUG: &str = "SeDebugPrivilege";
 #[cfg(target_os = "windows")]
 fn detect_windows_privileges() -> SecurityContext {
     let debug_privilege = token_privilege::enumerate_privileges().map(|privileges| {
-        privileges
-            .iter()
-            .find(|privilege| privilege.name == SE_DEBUG && !privilege.removed)
-            .map(|privilege| privilege.enabled)
+        debug_privilege_state(privileges.iter().map(|privilege| {
+            (
+                privilege.name.as_str(),
+                privilege.enabled,
+                privilege.removed,
+            )
+        }))
     });
     windows_context(token_privilege::is_elevated(), debug_privilege)
+}
+
+/// Picks `SeDebugPrivilege` out of `(name, enabled, removed)` token entries: `None` when
+/// the token does not hold it or holds it removed, otherwise whether it is enabled.
+#[cfg(any(target_os = "windows", test))]
+fn debug_privilege_state<'a>(
+    privileges: impl IntoIterator<Item = (&'a str, bool, bool)>,
+) -> Option<bool> {
+    privileges
+        .into_iter()
+        .find(|&(name, _, removed)| name == SE_DEBUG && !removed)
+        .map(|(_, enabled, _)| enabled)
 }
 
 /// `debug_privilege` is `None` when the token does not hold `SeDebugPrivilege`, and
@@ -762,6 +777,22 @@ mod tests {
     }
 
     type TokenQuery<T> = Result<T, String>;
+
+    #[test]
+    fn debug_privilege_state_skips_other_and_removed_entries() {
+        let other = ("SeShutdownPrivilege", true, false);
+        let removed = (SE_DEBUG, true, true);
+
+        assert_eq!(debug_privilege_state([other, removed]), None);
+        assert_eq!(
+            debug_privilege_state([other, removed, (SE_DEBUG, false, false)]),
+            Some(false)
+        );
+        assert_eq!(
+            debug_privilege_state([other, (SE_DEBUG, true, false)]),
+            Some(true)
+        );
+    }
 
     #[test]
     fn windows_elevated_with_debug_privilege_enabled_has_full_access() {
