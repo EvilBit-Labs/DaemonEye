@@ -7,7 +7,6 @@ exclude = [
     "**/*.tpl.md",
     "**/CHANGELOG.md",
     "target/**",
-    "megalinter-reports/**",
     ".claude/skills/**",
 ]
 validate = true

@@ -152,11 +152,6 @@ check: pre-commit-run lint test-check
 pre-commit-run:
     @{{ mise_exec }} pre-commit run -a
 
-# Format a single file (for pre-commit hooks)
-[group('format')]
-format-files +FILES:
-    @{{ mise_exec }} prettier --write --config .prettierrc.json {{ FILES }}
-
 # =============================================================================
 # BUILDING AND TESTING
 # =============================================================================
