@@ -23,7 +23,7 @@ use daemoneye_agent::ipc_server;
 use daemoneye_agent::pushdown_renewal;
 
 use broker_manager::BrokerManager;
-use collector_config::CollectorsConfig;
+use collector_config::{CollectorsConfig, DEFAULT_COLLECTORS_CONFIG_PATH};
 use ipc_server::IpcServerManager;
 
 #[derive(Parser)]
@@ -76,6 +76,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         config.database.path = path;
         config.validate()?;
     }
+
+    // Before the broker and IPC server start, so a bad file stops startup with no socket bound.
+    let collectors_config_path = std::path::Path::new(DEFAULT_COLLECTORS_CONFIG_PATH);
+    let collectors_config =
+        CollectorsConfig::load_optional(collectors_config_path).map_err(|e| {
+            format!(
+                "failed to load collectors configuration {}: {e}",
+                collectors_config_path.display()
+            )
+        })?;
 
     // Initialize telemetry
     let mut telemetry = telemetry::TelemetryCollector::new("daemoneye-agent".to_owned());
@@ -140,29 +150,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // =========================================================================
     // Loading State Coordination
     // =========================================================================
-    // The agent starts in Loading state. We load the collectors configuration,
-    // wait for all expected collectors to register, then transition through:
+    // The agent starts in Loading state. We wait for all expected collectors
+    // to register, then transition through:
     // Loading -> Ready -> SteadyState
-
-    // Load collectors configuration (defaults to empty if file doesn't exist)
-    let collectors_config_path = std::path::Path::new("/etc/daemoneye/collectors.json");
-    let collectors_config = match CollectorsConfig::load_from_file(collectors_config_path) {
-        Ok(loaded_config) => {
-            info!(
-                path = %collectors_config_path.display(),
-                "Loaded collectors configuration from file"
-            );
-            loaded_config
-        }
-        Err(e) => {
-            debug!(
-                path = %collectors_config_path.display(),
-                error = %e,
-                "No collectors config file found, using empty configuration"
-            );
-            CollectorsConfig::default()
-        }
-    };
 
     let expected_count = collectors_config.enabled_collectors().count();
 
@@ -170,7 +160,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         config_path = %collectors_config_path.display(),
         total_collectors = collectors_config.collectors.len(),
         enabled_collectors = expected_count,
-        "Loaded collectors configuration"
+        "Expecting collectors"
     );
 
     // Set the collectors configuration on the broker manager

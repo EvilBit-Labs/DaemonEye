@@ -1,9 +1,10 @@
 //! Collector configuration for daemoneye-agent.
 //!
-//! This module handles loading and validating collector configurations from
-//! `/etc/daemoneye/collectors.json` (or a configurable path). The configuration
-//! defines which collectors to spawn, their binary paths, and collector-specific
-//! settings.
+//! This module loads and validates the collector configuration; the agent reads
+//! it from [`DEFAULT_COLLECTORS_CONFIG_PATH`]. The configuration defines which
+//! collectors the agent expects, their binary paths, and collector-specific
+//! settings. [`CollectorsConfig::load_optional`] treats a missing file as no
+//! collectors; any other load failure is an error.
 //!
 //! # Configuration Format
 //!
@@ -27,14 +28,11 @@
 //! }
 //! ```
 
-// Module items will be used when main.rs integrates the loading state machine (Task #15)
-#![allow(dead_code)]
-
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
-use tracing::{info, warn};
+use tracing::info;
 
 /// Default path for collector configuration file.
 #[cfg(unix)]
@@ -69,9 +67,21 @@ pub enum CollectorConfigError {
     #[error("collector configuration validation failed: {message}")]
     ValidationError { message: String },
 
-    /// Collector binary not found or not executable.
-    #[error("collector binary not found or not executable: {path}")]
-    BinaryNotFound { path: PathBuf },
+    /// Collector binary does not exist.
+    #[error("binary for collector '{id}' not found: {path}")]
+    BinaryNotFound { id: String, path: PathBuf },
+
+    /// Collector binary path is not a regular file or, on Unix, has no execute bit.
+    #[error("binary for collector '{id}' is not executable: {path}")]
+    BinaryNotExecutable { id: String, path: PathBuf },
+
+    /// Collector binary could not be examined.
+    #[error("binary for collector '{id}' could not be examined: {path}: {source}")]
+    BinaryUnreadable {
+        id: String,
+        path: PathBuf,
+        source: std::io::Error,
+    },
 
     /// Duplicate collector ID.
     #[error("duplicate collector ID: {id}")]
@@ -80,6 +90,7 @@ pub enum CollectorConfigError {
 
 /// Root configuration structure for collectors.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct CollectorsConfig {
     /// List of collector configurations.
     #[serde(default)]
@@ -88,6 +99,7 @@ pub struct CollectorsConfig {
 
 /// Configuration for a single collector.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct CollectorEntry {
     /// Unique identifier for this collector instance.
     pub id: String,
@@ -131,23 +143,41 @@ const fn default_heartbeat_interval() -> u64 {
     DEFAULT_HEARTBEAT_INTERVAL_SECS
 }
 
+/// Whether any execute bit is set.
+#[cfg(unix)]
+fn is_executable(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    metadata.permissions().mode() & 0o111 != 0
+}
+
+/// Windows has no execute bit, so every file passes.
+#[cfg(not(unix))]
+const fn is_executable(_metadata: &std::fs::Metadata) -> bool {
+    true
+}
+
 impl CollectorsConfig {
     /// Load collector configuration from a file path.
     ///
     /// # Errors
     ///
     /// Returns an error if:
-    /// - The file cannot be read
-    /// - The JSON is malformed
-    /// - Validation fails (e.g., duplicate IDs, invalid paths)
+    /// - The file does not exist or cannot be read
+    /// - The JSON is malformed or contains an unknown key
+    /// - Validation fails (e.g., duplicate IDs, or an enabled collector's binary that is
+    ///   missing, not an executable regular file, or cannot be examined)
     pub fn load_from_file(path: &Path) -> Result<Self, CollectorConfigError> {
-        if !path.exists() {
-            return Err(CollectorConfigError::FileNotFound {
-                path: path.to_path_buf(),
-            });
-        }
-
-        let content = std::fs::read_to_string(path)?;
+        // Read without an `exists()` pre-check: that reports any stat failure as absence.
+        let content = std::fs::read_to_string(path).map_err(|e| {
+            // A dangling symlink also reads as not found; the link itself shows a file was intended.
+            if e.kind() == std::io::ErrorKind::NotFound && path.symlink_metadata().is_err() {
+                CollectorConfigError::FileNotFound {
+                    path: path.to_path_buf(),
+                }
+            } else {
+                CollectorConfigError::IoError(e)
+            }
+        })?;
         let config: Self = serde_json::from_str(&content)?;
 
         config.validate()?;
@@ -161,30 +191,21 @@ impl CollectorsConfig {
         Ok(config)
     }
 
-    /// Load collector configuration from the default path, or return empty config if not found.
+    /// Load collector configuration, treating a missing file as an empty configuration.
     ///
-    /// This method is lenient - if the config file doesn't exist, it returns an empty
-    /// configuration rather than an error. This supports deployments without explicit
-    /// collector configuration.
-    pub fn load_or_default() -> Self {
-        let default_path = Path::new(DEFAULT_COLLECTORS_CONFIG_PATH);
-
-        match Self::load_from_file(default_path) {
-            Ok(config) => config,
-            Err(CollectorConfigError::FileNotFound { path }) => {
+    /// # Errors
+    ///
+    /// Returns every [`Self::load_from_file`] error except [`CollectorConfigError::FileNotFound`].
+    pub fn load_optional(path: &Path) -> Result<Self, CollectorConfigError> {
+        match Self::load_from_file(path) {
+            Err(CollectorConfigError::FileNotFound { .. }) => {
                 info!(
                     path = %path.display(),
                     "Collector configuration file not found, using empty configuration"
                 );
-                Self::default()
+                Ok(Self::default())
             }
-            Err(e) => {
-                warn!(
-                    error = %e,
-                    "Failed to load collector configuration, using empty configuration"
-                );
-                Self::default()
-            }
+            other => other,
         }
     }
 
@@ -250,39 +271,19 @@ impl CollectorsConfig {
         Ok(())
     }
 
-    /// Validate that a binary path exists and is executable.
-    fn validate_binary_path(path: &Path, collector_id: &str) -> Result<(), CollectorConfigError> {
-        if !path.exists() {
-            warn!(
-                collector_id = %collector_id,
-                path = %path.display(),
-                "Collector binary not found"
-            );
-            return Err(CollectorConfigError::BinaryNotFound {
-                path: path.to_path_buf(),
-            });
-        }
+    /// Require a regular file, with an execute bit on Unix.
+    fn validate_binary_path(binary: &Path, collector_id: &str) -> Result<(), CollectorConfigError> {
+        let id = collector_id.to_owned();
+        let path = binary.to_path_buf();
 
-        // Check if file is executable (Unix only)
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let metadata = std::fs::metadata(path)?;
-            let permissions = metadata.permissions();
-            // Check if any execute bit is set (owner, group, or other)
-            if permissions.mode() & 0o111 == 0 {
-                warn!(
-                    collector_id = %collector_id,
-                    path = %path.display(),
-                    "Collector binary is not executable"
-                );
-                return Err(CollectorConfigError::BinaryNotFound {
-                    path: path.to_path_buf(),
-                });
+        match std::fs::metadata(binary) {
+            Ok(metadata) if metadata.is_file() && is_executable(&metadata) => Ok(()),
+            Ok(_) => Err(CollectorConfigError::BinaryNotExecutable { id, path }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err(CollectorConfigError::BinaryNotFound { id, path })
             }
+            Err(source) => Err(CollectorConfigError::BinaryUnreadable { id, path, source }),
         }
-
-        Ok(())
     }
 
     /// Get all enabled collectors.
@@ -538,6 +539,22 @@ mod tests {
     }
 
     #[test]
+    fn test_validation_zero_heartbeat_interval() {
+        let json = r#"{
+            "collectors": [
+                {"id": "test", "collector_type": "test", "binary_path": "/bin/test", "heartbeat_interval_secs": 0, "enabled": false}
+            ]
+        }"#;
+
+        let config: CollectorsConfig = serde_json::from_str(json).unwrap();
+
+        assert!(matches!(
+            config.validate(),
+            Err(CollectorConfigError::ValidationError { message }) if message.contains("heartbeat_interval_secs")
+        ));
+    }
+
+    #[test]
     fn test_enabled_collectors_filter() {
         let json = r#"{
             "collectors": [
@@ -619,15 +636,113 @@ mod tests {
         ));
     }
 
+    fn config_file(json: &str) -> NamedTempFile {
+        let mut file = NamedTempFile::new().unwrap();
+        file.write_all(json.as_bytes()).unwrap();
+        file
+    }
+
     #[test]
-    fn test_load_or_default_returns_empty_when_no_file() {
-        // This test relies on DEFAULT_COLLECTORS_CONFIG_PATH not existing in test environment
-        let config = CollectorsConfig::load_or_default();
-        // Should return empty config without error
-        assert_eq!(
-            config.collectors,
-            Vec::<crate::collector_config::CollectorEntry>::new()
+    fn test_load_optional_returns_empty_config_when_file_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let config = CollectorsConfig::load_optional(&dir.path().join("collectors.json")).unwrap();
+
+        assert_eq!(config, CollectorsConfig::default());
+    }
+
+    #[test]
+    fn test_load_optional_returns_the_loaded_collectors() {
+        let file = config_file(
+            r#"{"collectors": [
+                {"id": "a", "collector_type": "t", "binary_path": "/x", "enabled": false}
+            ]}"#,
         );
+
+        let config = CollectorsConfig::load_optional(file.path()).unwrap();
+
+        assert_eq!(config.collectors.len(), 1);
+        assert_eq!(config.collectors[0].id, "a");
+    }
+
+    #[test]
+    fn test_load_optional_refuses_invalid_json() {
+        let file = config_file("{ not json");
+
+        let result = CollectorsConfig::load_optional(file.path());
+
+        assert!(matches!(result, Err(CollectorConfigError::ParseError(_))));
+    }
+
+    #[test]
+    fn test_load_optional_refuses_duplicate_ids() {
+        let file = config_file(
+            r#"{"collectors": [
+                {"id": "a", "collector_type": "t", "binary_path": "/x", "enabled": false},
+                {"id": "a", "collector_type": "t", "binary_path": "/x", "enabled": false}
+            ]}"#,
+        );
+
+        let result = CollectorsConfig::load_optional(file.path());
+
+        assert!(matches!(
+            result,
+            Err(CollectorConfigError::DuplicateCollectorId { .. })
+        ));
+    }
+
+    #[test]
+    fn test_load_optional_refuses_zero_startup_timeout() {
+        let file = config_file(
+            r#"{"collectors": [
+                {"id": "a", "collector_type": "t", "binary_path": "/x", "enabled": false,
+                 "startup_timeout_secs": 0}
+            ]}"#,
+        );
+
+        let result = CollectorsConfig::load_optional(file.path());
+
+        assert!(matches!(
+            result,
+            Err(CollectorConfigError::ValidationError { message }) if message.contains("startup_timeout_secs")
+        ));
+    }
+
+    // Only the variant is asserted: the I/O error kind for reading a directory differs by OS.
+    #[test]
+    fn test_load_optional_refuses_a_directory() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let result = CollectorsConfig::load_optional(dir.path());
+
+        assert!(matches!(result, Err(CollectorConfigError::IoError(_))));
+    }
+
+    // A path beneath a regular file fails with ENOTDIR, which `Path::exists` reports as absent.
+    #[cfg(unix)]
+    #[test]
+    fn test_unreachable_config_is_not_treated_as_missing() {
+        let file = config_file("{}");
+
+        let result = CollectorsConfig::load_optional(&file.path().join("collectors.json"));
+
+        assert!(matches!(
+            result,
+            Err(CollectorConfigError::IoError(e)) if e.kind() == std::io::ErrorKind::NotADirectory
+        ));
+    }
+
+    // The link exists, so its missing target is a broken deployment, not an absent file.
+    #[cfg(unix)]
+    #[test]
+    fn test_dangling_symlink_config_is_not_treated_as_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("collectors.json");
+        std::os::unix::fs::symlink(dir.path().join("gone.json"), &link).unwrap();
+
+        let result = CollectorsConfig::load_optional(&link);
+
+        assert!(matches!(result, Err(CollectorConfigError::IoError(_))));
     }
 
     #[test]
@@ -653,5 +768,129 @@ mod tests {
         let deserialized: CollectorsConfig = serde_json::from_str(&json).unwrap();
 
         assert_eq!(original, deserialized);
+    }
+
+    fn enabled_collector_at(path: &Path) -> CollectorsConfig {
+        CollectorsConfig {
+            collectors: vec![CollectorEntry::new("probe", "test", path)],
+        }
+    }
+
+    #[test]
+    fn test_unknown_top_level_key_is_a_parse_error() {
+        let result = serde_json::from_str::<CollectorsConfig>(r#"{"colectors": []}"#);
+
+        assert!(result.unwrap_err().to_string().contains("unknown field"));
+    }
+
+    #[test]
+    fn test_unknown_entry_key_is_a_parse_error() {
+        let json = r#"{
+            "collectors": [
+                {"id": "test", "collector_type": "test", "binary_path": "/bin/test", "enabeld": false}
+            ]
+        }"#;
+
+        let result = serde_json::from_str::<CollectorsConfig>(json);
+
+        assert!(result.unwrap_err().to_string().contains("unknown field"));
+    }
+
+    #[test]
+    fn test_entry_config_map_accepts_arbitrary_keys() {
+        let json = r#"{
+            "collectors": [
+                {"id": "test", "collector_type": "test", "binary_path": "/bin/test", "config": {"anything": 1}}
+            ]
+        }"#;
+
+        let config: CollectorsConfig = serde_json::from_str(json).unwrap();
+
+        assert_eq!(
+            config.collectors[0].config.get("anything"),
+            Some(&serde_json::json!(1))
+        );
+    }
+
+    // Positive control: the test binary itself is a regular executable file.
+    #[test]
+    fn test_executable_binary_passes_validation() {
+        let exe = std::env::current_exe().unwrap();
+
+        assert!(enabled_collector_at(&exe).validate().is_ok());
+    }
+
+    #[test]
+    fn test_missing_binary_error_names_collector_and_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("no-such-binary");
+
+        let err = enabled_collector_at(&missing).validate().unwrap_err();
+
+        assert!(matches!(err, CollectorConfigError::BinaryNotFound { .. }));
+        let message = err.to_string();
+        assert!(message.contains("probe"), "{message}");
+        assert!(message.contains("no-such-binary"), "{message}");
+    }
+
+    #[test]
+    fn test_missing_binary_is_ignored_for_disabled_collector() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = CollectorsConfig {
+            collectors: vec![
+                CollectorEntry::new("probe", "test", dir.path().join("no-such-binary"))
+                    .with_enabled(false),
+            ],
+        };
+
+        assert!(config.validate().is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_non_executable_binary_fails_validation() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let file = NamedTempFile::new().unwrap();
+        std::fs::set_permissions(file.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let err = enabled_collector_at(file.path()).validate().unwrap_err();
+
+        assert!(matches!(
+            err,
+            CollectorConfigError::BinaryNotExecutable { .. }
+        ));
+        assert!(err.to_string().contains("probe"), "{err}");
+    }
+
+    #[test]
+    fn test_directory_as_binary_fails_validation() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let err = enabled_collector_at(dir.path()).validate().unwrap_err();
+
+        assert!(matches!(
+            err,
+            CollectorConfigError::BinaryNotExecutable { .. }
+        ));
+    }
+
+    // A path beneath a regular file fails to stat with ENOTDIR, not ENOENT.
+    #[cfg(unix)]
+    #[test]
+    fn test_unexaminable_binary_is_not_reported_as_missing() {
+        let file = NamedTempFile::new().unwrap();
+        let beneath_a_file = file.path().join("binary");
+
+        let err = enabled_collector_at(&beneath_a_file)
+            .validate()
+            .unwrap_err();
+
+        assert!(matches!(
+            &err,
+            CollectorConfigError::BinaryUnreadable { source, .. }
+                if source.kind() == std::io::ErrorKind::NotADirectory
+        ));
+        assert!(err.to_string().contains("probe"), "{err}");
     }
 }
