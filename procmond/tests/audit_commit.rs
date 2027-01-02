@@ -53,7 +53,25 @@ fn ledger_path(dir: &TempDir) -> PathBuf {
 
 /// Signing is off so the first entry is the start action, not the key record.
 fn started(path: &Path) -> CollectorAudit {
-    CollectorAudit::start(AuditWriter::open(path, false), vec!["cap_a".to_owned()])
+    CollectorAudit::start(
+        AuditWriter::open(path, false),
+        Some(vec!["cap_a".to_owned()]),
+    )
+}
+
+#[test]
+fn failed_privilege_detection_writes_no_privileges_entry() {
+    let dir = TempDir::new().unwrap();
+    let path = ledger_path(&dir);
+
+    drop(CollectorAudit::start(AuditWriter::open(&path, false), None));
+
+    let recorded = entries(&path);
+    let kinds: Vec<&Kind> = recorded.iter().map(|entry| &entry.kind).collect();
+    assert!(matches!(
+        kinds.as_slice(),
+        [Kind::Action(Action::ProcessStart { .. })]
+    ));
 }
 
 fn entries(path: &Path) -> Vec<Entry> {

@@ -3568,6 +3568,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "thiserror",
+ "token-privilege",
  "tokio",
  "tracing",
  "tracing-subscriber",

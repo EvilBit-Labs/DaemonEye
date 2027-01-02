@@ -121,8 +121,8 @@ impl SecurityContext {
 /// - **Linux**: Parses `CapEff` from `/proc/self/status` and checks for
 ///   `CAP_SYS_PTRACE` (bit 19) and `CAP_DAC_READ_SEARCH` (bit 2).
 /// - **macOS**: Checks `getuid() == 0` for root access.
-/// - **Windows**: Currently unimplemented; always returns degraded mode.
-///   See `detect_windows_privileges` and tracking issue #149.
+/// - **Windows**: Reads token elevation and whether `SeDebugPrivilege` is enabled,
+///   held but disabled, or absent. Only an enabled privilege counts as full access.
 /// - **FreeBSD**: Checks `getuid() == 0` for root access (best-effort).
 pub fn detect_privileges() -> SecurityContext {
     let platform = detect_platform();
@@ -244,19 +244,82 @@ fn detect_macos_privileges() -> SecurityContext {
     }
 }
 
-/// Windows-specific privilege detection.
-///
-/// TODO(#149): Implement using the `token-privilege` crate once it is published.
-/// See <https://github.com/EvilBit-Labs/token-privilege> for the safe FFI wrapper
-/// that will provide `is_elevated()` and `is_privilege_enabled()` without requiring
-/// unsafe code in this workspace.
-///
-/// Until then, Windows runs in degraded mode (no privilege detection).
-/// Tracking issue: <https://github.com/EvilBit-Labs/DaemonEye/issues/149>
+#[cfg(any(target_os = "windows", test))]
+const SE_DEBUG: &str = "SeDebugPrivilege";
+
+/// Windows-specific privilege detection. Read-only: a privilege the token holds
+/// disabled stays disabled.
 #[cfg(target_os = "windows")]
 fn detect_windows_privileges() -> SecurityContext {
-    warn!("Windows privilege detection not yet implemented; running in degraded mode");
-    SecurityContext::degraded(Platform::Windows)
+    let debug_privilege = token_privilege::enumerate_privileges().map(|privileges| {
+        debug_privilege_state(privileges.iter().map(|privilege| {
+            (
+                privilege.name.as_str(),
+                privilege.enabled,
+                privilege.removed,
+            )
+        }))
+    });
+    windows_context(token_privilege::is_elevated(), debug_privilege)
+}
+
+/// Picks `SeDebugPrivilege` out of `(name, enabled, removed)` token entries: `None` when
+/// the token does not hold it or holds it removed, otherwise whether it is enabled.
+#[cfg(any(target_os = "windows", test))]
+fn debug_privilege_state<'a>(
+    privileges: impl IntoIterator<Item = (&'a str, bool, bool)>,
+) -> Option<bool> {
+    privileges
+        .into_iter()
+        .find(|&(name, _, removed)| name == SE_DEBUG && !removed)
+        .map(|(_, enabled, _)| enabled)
+}
+
+/// `debug_privilege` is `None` when the token does not hold `SeDebugPrivilege`, and
+/// otherwise whether the privilege is enabled. The capability names are also written
+/// to the audit ledger, which rejects a name over 32 bytes.
+#[cfg(any(target_os = "windows", test))]
+fn windows_context<E: fmt::Display>(
+    elevated: Result<bool, E>,
+    debug_privilege: Result<Option<bool>, E>,
+) -> SecurityContext {
+    let platform = Platform::Windows;
+    let (is_elevated, debug_state) = match (elevated, debug_privilege) {
+        (Ok(is_elevated), Ok(debug_state)) => (is_elevated, debug_state),
+        (Err(error), _) | (_, Err(error)) => {
+            warn!(error = %error, "Failed to query the process token");
+            return SecurityContext::degraded(platform);
+        }
+    };
+
+    let mut capabilities = vec![];
+    if is_elevated {
+        capabilities.push("elevated".to_owned());
+    }
+    match debug_state {
+        Some(true) => capabilities.push(SE_DEBUG.to_owned()),
+        Some(false) => {
+            capabilities.push(format!("{SE_DEBUG} (disabled)"));
+            warn!(
+                "SeDebugPrivilege is held but not enabled, as on an elevated administrator \
+                 token, and procmond does not enable it, so details of other accounts' \
+                 processes may be unavailable. Start procmond under a token that has the \
+                 privilege enabled, as the LocalSystem account's does"
+            );
+        }
+        None => warn!(
+            "SeDebugPrivilege is not held, so details of other accounts' processes may be \
+             unavailable. Start procmond under a token that has the privilege enabled, as \
+             the LocalSystem account's does"
+        ),
+    }
+
+    SecurityContext {
+        platform,
+        has_full_process_access: debug_state == Some(true),
+        capabilities,
+        degraded_mode: false,
+    }
 }
 
 /// FreeBSD-specific privilege detection.
@@ -711,5 +774,91 @@ mod tests {
         let ctx = SecurityContext::degraded(Platform::FreeBsd);
         assert!(ctx.degraded_mode);
         assert_eq!(ctx.platform, Platform::FreeBsd);
+    }
+
+    type TokenQuery<T> = Result<T, String>;
+
+    #[test]
+    fn debug_privilege_state_skips_other_and_removed_entries() {
+        let other = ("SeShutdownPrivilege", true, false);
+        let removed = (SE_DEBUG, true, true);
+
+        assert_eq!(debug_privilege_state([other, removed]), None);
+        assert_eq!(
+            debug_privilege_state([other, removed, (SE_DEBUG, false, false)]),
+            Some(false)
+        );
+        assert_eq!(
+            debug_privilege_state([other, (SE_DEBUG, true, false)]),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn windows_elevated_with_debug_privilege_enabled_has_full_access() {
+        let ctx = windows_context(TokenQuery::Ok(true), TokenQuery::Ok(Some(true)));
+
+        assert_eq!(ctx.platform, Platform::Windows);
+        assert_eq!(ctx.capabilities, ["elevated", "SeDebugPrivilege"]);
+        assert!(ctx.has_full_process_access);
+        assert!(!ctx.degraded_mode);
+    }
+
+    #[test]
+    fn windows_debug_privilege_held_but_disabled_is_reported_without_full_access() {
+        let ctx = windows_context(TokenQuery::Ok(true), TokenQuery::Ok(Some(false)));
+
+        assert_eq!(
+            ctx.capabilities,
+            ["elevated", "SeDebugPrivilege (disabled)"]
+        );
+        assert!(!ctx.has_full_process_access);
+        assert!(!ctx.degraded_mode);
+    }
+
+    #[test]
+    fn windows_unelevated_without_debug_privilege_has_no_capabilities() {
+        let ctx = windows_context(TokenQuery::Ok(false), TokenQuery::Ok(None));
+
+        assert_eq!(ctx.capabilities, Vec::<String>::new());
+        assert!(!ctx.has_full_process_access);
+        assert!(!ctx.degraded_mode);
+    }
+
+    #[test]
+    fn windows_debug_privilege_enabled_without_elevation_has_full_access() {
+        let ctx = windows_context(TokenQuery::Ok(false), TokenQuery::Ok(Some(true)));
+
+        assert_eq!(ctx.capabilities, ["SeDebugPrivilege"]);
+        assert!(ctx.has_full_process_access);
+    }
+
+    #[test]
+    fn windows_failed_elevation_query_is_degraded() {
+        let ctx = windows_context(Err("denied".to_owned()), TokenQuery::Ok(Some(true)));
+
+        assert!(ctx.degraded_mode);
+        assert!(!ctx.has_full_process_access);
+        assert_eq!(ctx.capabilities, Vec::<String>::new());
+    }
+
+    #[test]
+    fn windows_failed_privilege_query_is_degraded() {
+        let ctx = windows_context(TokenQuery::Ok(true), Err("denied".to_owned()));
+
+        assert!(ctx.degraded_mode);
+        assert!(!ctx.has_full_process_access);
+        assert_eq!(ctx.capabilities, Vec::<String>::new());
+    }
+
+    #[test]
+    fn windows_capabilities_fit_the_audit_ledger() {
+        use daemoneye_lib::audit::entry::Privileges;
+
+        for debug_privilege in [Some(true), Some(false)] {
+            let ctx = windows_context(TokenQuery::Ok(true), TokenQuery::Ok(debug_privilege));
+
+            assert!(Privileges::new(ctx.capabilities).is_ok());
+        }
     }
 }
