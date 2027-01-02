@@ -635,6 +635,20 @@ mod tests {
     }
 
     #[test]
+    fn test_load_optional_returns_the_loaded_collectors() {
+        let file = config_file(
+            r#"{"collectors": [
+                {"id": "a", "collector_type": "t", "binary_path": "/x", "enabled": false}
+            ]}"#,
+        );
+
+        let config = CollectorsConfig::load_optional(file.path()).unwrap();
+
+        assert_eq!(config.collectors.len(), 1);
+        assert_eq!(config.collectors[0].id, "a");
+    }
+
+    #[test]
     fn test_load_optional_refuses_invalid_json() {
         let file = config_file("{ not json");
 
@@ -772,6 +786,14 @@ mod tests {
             config.collectors[0].config.get("anything"),
             Some(&serde_json::json!(1))
         );
+    }
+
+    // Positive control: the test binary itself is a regular executable file.
+    #[test]
+    fn test_executable_binary_passes_validation() {
+        let exe = std::env::current_exe().unwrap();
+
+        assert!(enabled_collector_at(&exe).validate().is_ok());
     }
 
     #[test]
