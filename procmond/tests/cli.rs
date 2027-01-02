@@ -1,5 +1,6 @@
 use insta::assert_snapshot;
 use std::process::Command;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 #[test]
@@ -37,29 +38,62 @@ fn shows_version() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn accepts_database_path() -> Result<(), Box<dyn std::error::Error>> {
+fn creates_the_wal_dir_in_broker_mode() -> Result<(), Box<dyn std::error::Error>> {
     let temp_dir = TempDir::new()?;
-    let db_path = temp_dir.path().join("test.db");
+    let wal_dir = temp_dir.path().join("wal");
 
-    let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("procmond"));
-    cmd.arg("--database").arg(&db_path);
-    cmd.arg("--log-level").arg("error");
+    let mut child = Command::new(assert_cmd::cargo::cargo_bin!("procmond"))
+        .arg("--wal-dir")
+        .arg(&wal_dir)
+        .arg("--log-level")
+        .arg("error")
+        // Nothing listens here: procmond creates the WAL directory before it tries to connect.
+        .env(
+            "DAEMONEYE_BROKER_SOCKET",
+            temp_dir.path().join("broker.sock"),
+        )
+        .spawn()?;
 
-    // The command should start but we'll kill it quickly
-    let mut child = cmd.spawn()?;
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !wal_dir.is_dir() && Instant::now() < deadline && child.try_wait()?.is_none() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let exited = child.try_wait()?;
     child.kill()?;
+    child.wait()?;
 
+    assert!(
+        wal_dir.is_dir(),
+        "procmond did not create {} (exited early: {exited:?})",
+        wal_dir.display()
+    );
+    Ok(())
+}
+
+#[test]
+fn refuses_a_wal_dir_another_instance_holds() -> Result<(), Box<dyn std::error::Error>> {
+    let temp_dir = TempDir::new()?;
+    // Holding the lock here stands in for a running procmond.
+    let lock = std::fs::File::create(temp_dir.path().join("procmond.lock"))?;
+    lock.try_lock()?;
+
+    assert_cmd::Command::new(assert_cmd::cargo::cargo_bin!("procmond"))
+        .arg("--wal-dir")
+        .arg(temp_dir.path())
+        .env(
+            "DAEMONEYE_BROKER_SOCKET",
+            temp_dir.path().join("broker.sock"),
+        )
+        .timeout(Duration::from_secs(30))
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("already using"));
     Ok(())
 }
 
 #[test]
 fn accepts_log_level() -> Result<(), Box<dyn std::error::Error>> {
-    let temp_dir = TempDir::new()?;
-    let db_path = temp_dir.path().join("test.db");
-
     let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("procmond"));
-    cmd.arg("--database").arg(&db_path);
     cmd.arg("--log-level").arg("debug");
 
     // The command should start but we'll kill it quickly
@@ -72,11 +106,7 @@ fn accepts_log_level() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn accepts_collection_interval() -> Result<(), Box<dyn std::error::Error>> {
-    let temp_dir = TempDir::new()?;
-    let db_path = temp_dir.path().join("test.db");
-
     let mut cmd = Command::new(assert_cmd::cargo::cargo_bin!("procmond"));
-    cmd.arg("--database").arg(&db_path);
     cmd.arg("--interval").arg("60");
     cmd.arg("--log-level").arg("error");
 

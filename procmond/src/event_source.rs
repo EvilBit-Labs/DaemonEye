@@ -12,7 +12,7 @@ use crate::pushdown_eval::{DEFAULT_COLLECTOR_ID, PushdownError, PushdownEvaluato
 use async_trait::async_trait;
 use collector_core::{CollectionEvent, EventSource, PushdownRejection, SourceCaps};
 use daemoneye_lib::proto::DetectionTask;
-use daemoneye_lib::{integrity::MultiAlgorithmHasher, storage, telemetry::PerformanceTimer};
+use daemoneye_lib::{integrity::MultiAlgorithmHasher, telemetry::PerformanceTimer};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -59,7 +59,6 @@ type BatchResult = Result<BatchOutcome, (anyhow::Error, Vec<CollectionEvent>)>;
 /// │  ┌─────────────────────────────────────────────────────────┐ │
 /// │  │  ProcessMessageHandler (existing logic)                │ │
 /// │  │  - Process enumeration via sysinfo                     │ │
-/// │  │  - Database operations                                 │ │
 /// │  │  - Process record conversion                           │ │
 /// │  └─────────────────────────────────────────────────────────┘ │
 /// │  ┌─────────────────────────────────────────────────────────┐ │
@@ -77,25 +76,13 @@ type BatchResult = Result<BatchOutcome, (anyhow::Error, Vec<CollectionEvent>)>;
 ///
 /// ```rust,no_run
 /// use procmond::event_source::ProcessEventSource;
-/// use daemoneye_lib::storage::DatabaseManager;
-/// use std::sync::Arc;
-/// use tokio::sync::Mutex;
-///
-/// // Create database manager
-/// let db_manager = Arc::new(Mutex::new(
-///     DatabaseManager::new("/var/lib/daemoneye/processes.db")
-///         .expect("Failed to create database manager")
-/// ));
 ///
 /// // Create process event source
-/// let process_source = ProcessEventSource::new(db_manager);
+/// let process_source = ProcessEventSource::new();
 ///
 /// // The source can now be registered with collector-core
 /// ```
 pub struct ProcessEventSource {
-    /// Database manager for audit logging and data storage
-    #[allow(dead_code)] // Used for future audit logging features
-    database: Arc<Mutex<storage::DatabaseManager>>,
     /// Configuration for process collection
     config: ProcessSourceConfig,
     /// Process collector implementation
@@ -208,28 +195,23 @@ pub struct ProcessSourceStatsSnapshot {
     pub avg_collection_duration_ms: u64,
 }
 
+impl Default for ProcessEventSource {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ProcessEventSource {
-    /// Creates a new process event source with the specified database manager.
-    ///
-    /// # Arguments
-    ///
-    /// * `database` - Thread-safe database manager for audit logging
+    /// Creates a new process event source with the default configuration.
     ///
     /// # Examples
     ///
     /// ```rust,no_run
     /// use procmond::event_source::ProcessEventSource;
-    /// use daemoneye_lib::storage::DatabaseManager;
-    /// use std::sync::Arc;
-    /// use tokio::sync::Mutex;
     ///
-    /// let db_manager = Arc::new(Mutex::new(
-    ///     DatabaseManager::new("/var/lib/daemoneye/processes.db")?
-    /// ));
-    /// let source = ProcessEventSource::new(db_manager);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// let source = ProcessEventSource::new();
     /// ```
-    pub fn new(database: Arc<Mutex<storage::DatabaseManager>>) -> Self {
+    pub fn new() -> Self {
         let config = ProcessSourceConfig::default();
         let backpressure_semaphore = Arc::new(Semaphore::new(config.max_events_in_flight));
 
@@ -239,7 +221,6 @@ impl ProcessEventSource {
         let pushdown = Self::create_pushdown_evaluator(&config);
 
         Self {
-            database,
             config,
             collector,
             stats: ProcessSourceStats::default(),
@@ -253,21 +234,14 @@ impl ProcessEventSource {
     ///
     /// # Arguments
     ///
-    /// * `database` - Thread-safe database manager for audit logging
     /// * `config` - Custom configuration for the process source
     ///
     /// # Examples
     ///
     /// ```rust,no_run
     /// use procmond::event_source::{ProcessEventSource, ProcessSourceConfig};
-    /// use daemoneye_lib::storage::DatabaseManager;
-    /// use std::sync::Arc;
     /// use std::time::Duration;
-    /// use tokio::sync::Mutex;
     ///
-    /// let db_manager = Arc::new(Mutex::new(
-    ///     DatabaseManager::new("/var/lib/daemoneye/processes.db")?
-    /// ));
     /// let config = ProcessSourceConfig {
     ///     collection_interval: Duration::from_secs(60),
     ///     collect_enhanced_metadata: false,
@@ -275,13 +249,9 @@ impl ProcessEventSource {
     ///     compute_executable_hashes: true,
     ///     ..Default::default()
     /// };
-    /// let source = ProcessEventSource::with_config(db_manager, config);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// let source = ProcessEventSource::with_config(config);
     /// ```
-    pub fn with_config(
-        database: Arc<Mutex<storage::DatabaseManager>>,
-        config: ProcessSourceConfig,
-    ) -> Self {
+    pub fn with_config(config: ProcessSourceConfig) -> Self {
         let backpressure_semaphore = Arc::new(Semaphore::new(config.max_events_in_flight));
 
         // Create platform-specific collector with fallback to sysinfo
@@ -290,7 +260,6 @@ impl ProcessEventSource {
         let pushdown = Self::create_pushdown_evaluator(&config);
 
         Self {
-            database,
             config,
             collector,
             stats: ProcessSourceStats::default(),
@@ -334,7 +303,6 @@ impl ProcessEventSource {
     ///
     /// # Arguments
     ///
-    /// * `database` - Thread-safe database manager for audit logging
     /// * `config` - Configuration for the process source
     /// * `collector` - Custom process collector implementation
     ///
@@ -342,21 +310,13 @@ impl ProcessEventSource {
     ///
     /// ```rust,no_run
     /// use procmond::{ProcessEventSource, ProcessSourceConfig, SysinfoProcessCollector, ProcessCollectionConfig};
-    /// use daemoneye_lib::storage::DatabaseManager;
-    /// use std::sync::Arc;
-    /// use tokio::sync::Mutex;
     ///
-    /// let db_manager = Arc::new(Mutex::new(
-    ///     DatabaseManager::new("/var/lib/daemoneye/processes.db")?
-    /// ));
     /// let config = ProcessSourceConfig::default();
     /// let collector_config = ProcessCollectionConfig::default();
     /// let collector = Box::new(SysinfoProcessCollector::new(collector_config));
-    /// let source = ProcessEventSource::with_collector(db_manager, config, collector);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// let source = ProcessEventSource::with_collector(config, collector);
     /// ```
     pub fn with_collector(
-        database: Arc<Mutex<storage::DatabaseManager>>,
         config: ProcessSourceConfig,
         collector: Box<dyn ProcessCollector>,
     ) -> Self {
@@ -365,7 +325,6 @@ impl ProcessEventSource {
         let pushdown = Self::create_pushdown_evaluator(&config);
 
         Self {
-            database,
             config,
             collector,
             stats: ProcessSourceStats::default(),
@@ -1298,18 +1257,8 @@ mod tests {
     use std::time::SystemTime;
 
     use collector_core::ProcessEvent;
-    use tempfile::TempDir;
     use tokio::sync::mpsc;
     use tokio::time::timeout;
-
-    fn create_test_database() -> Arc<Mutex<storage::DatabaseManager>> {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("test.db");
-        Arc::new(Mutex::new(
-            storage::DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for test"),
-        ))
-    }
 
     /// A single-predicate plan over `processes`, with `literal` compared to `pid`.
     fn pid_task(task_id: &str, literal: daemoneye_lib::proto::literal::Value) -> DetectionTask {
@@ -1340,7 +1289,7 @@ mod tests {
         };
 
         // Act
-        let source = ProcessEventSource::with_config(create_test_database(), config);
+        let source = ProcessEventSource::with_config(config);
 
         // Assert
         assert_eq!(source.pushdown.descriptor().collector_id, "procmond-alpha");
@@ -1349,7 +1298,7 @@ mod tests {
     #[tokio::test]
     async fn accepts_a_pushed_plan_over_the_schema_it_advertises() {
         // Arrange
-        let source = ProcessEventSource::new(create_test_database());
+        let source = ProcessEventSource::new();
         let task = pid_task(
             "well-typed",
             daemoneye_lib::proto::literal::Value::UintValue(1),
@@ -1368,7 +1317,7 @@ mod tests {
     #[tokio::test]
     async fn refuses_a_pushed_plan_whose_literal_does_not_match_the_column_type() {
         // Arrange: `pid` is declared UINT, so a string literal is a static defect of the plan.
-        let source = ProcessEventSource::new(create_test_database());
+        let source = ProcessEventSource::new();
         let task = pid_task(
             "mistyped",
             daemoneye_lib::proto::literal::Value::StringValue("1".to_owned()),
@@ -1390,7 +1339,7 @@ mod tests {
     #[tokio::test]
     async fn refuses_a_pushed_plan_whose_pattern_this_collector_cannot_compile() {
         // Arrange: an unparseable pattern on a text column that advertises REGEXP.
-        let source = ProcessEventSource::new(create_test_database());
+        let source = ProcessEventSource::new();
         let mut task = pid_task(
             "bad-pattern",
             daemoneye_lib::proto::literal::Value::StringValue("(unclosed".to_owned()),
@@ -1418,8 +1367,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_process_event_source_creation() {
-        let db_manager = create_test_database();
-        let source = ProcessEventSource::new(db_manager);
+        let source = ProcessEventSource::new();
 
         assert_eq!(source.name(), "process-monitor");
         assert!(source.capabilities().contains(SourceCaps::PROCESS));
@@ -1435,7 +1383,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_process_event_source_with_config() {
-        let db_manager = create_test_database();
         let config = ProcessSourceConfig {
             collection_interval: Duration::from_secs(5),
             collect_enhanced_metadata: false,
@@ -1445,7 +1392,7 @@ mod tests {
             event_batch_size: 50,
             ..Default::default()
         };
-        let source = ProcessEventSource::with_config(db_manager, config.clone());
+        let source = ProcessEventSource::with_config(config.clone());
 
         assert_eq!(source.name(), "process-monitor");
         assert!(source.capabilities().contains(SourceCaps::PROCESS));
@@ -1456,8 +1403,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_process_collector_integration() {
-        let db_manager = create_test_database();
-        let source = ProcessEventSource::new(db_manager);
+        let source = ProcessEventSource::new();
 
         // Test that the collector can enumerate processes
         let result = source.collector.collect_processes().await;
@@ -1489,8 +1435,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_process_collector_health_check() {
-        let db_manager = create_test_database();
-        let source = ProcessEventSource::new(db_manager);
+        let source = ProcessEventSource::new();
 
         // Test collector health check
         let result = source.collector.health_check().await;
@@ -1499,8 +1444,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_process_collector_single_process() {
-        let db_manager = create_test_database();
-        let source = ProcessEventSource::new(db_manager);
+        let source = ProcessEventSource::new();
 
         // Try to collect information for the current process
         let current_pid = std::process::id();
@@ -1516,14 +1460,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_collect_processes_with_shutdown() {
-        let db_manager = create_test_database();
         let config = ProcessSourceConfig {
             collection_interval: Duration::from_millis(50), // Very fast for testing
             max_processes_per_cycle: 10,                    // Limit for faster testing
             event_batch_size: 5,
             ..Default::default()
         };
-        let source = ProcessEventSource::with_config(db_manager, config);
+        let source = ProcessEventSource::with_config(config);
 
         let (tx, mut rx) = mpsc::channel(100);
         let shutdown_signal = Arc::new(AtomicBool::new(false));
@@ -1559,8 +1502,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_send_event_batch() {
-        let db_manager = create_test_database();
-        let source = ProcessEventSource::new(db_manager);
+        let source = ProcessEventSource::new();
 
         let (tx, mut rx) = mpsc::channel(100);
         let shutdown_signal = Arc::new(AtomicBool::new(false));
@@ -1621,8 +1563,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_comprehensive_health_check() {
-        let db_manager = create_test_database();
-        let source = ProcessEventSource::new(db_manager);
+        let source = ProcessEventSource::new();
 
         // Initial health check should pass
         let result = source.health_check().await;
@@ -1661,14 +1602,12 @@ mod tests {
 
     #[tokio::test]
     async fn test_capabilities_with_different_intervals() {
-        let db_manager = create_test_database();
-
         // Fast collection should include REALTIME capability
         let fast_config = ProcessSourceConfig {
             collection_interval: Duration::from_secs(5),
             ..Default::default()
         };
-        let fast_source = ProcessEventSource::with_config(db_manager.clone(), fast_config);
+        let fast_source = ProcessEventSource::with_config(fast_config);
         assert!(fast_source.capabilities().contains(SourceCaps::REALTIME));
 
         // Slow collection should not include REALTIME capability
@@ -1676,19 +1615,18 @@ mod tests {
             collection_interval: Duration::from_mins(1),
             ..Default::default()
         };
-        let slow_source = ProcessEventSource::with_config(db_manager, slow_config);
+        let slow_source = ProcessEventSource::with_config(slow_config);
         assert!(!slow_source.capabilities().contains(SourceCaps::REALTIME));
     }
 
     #[tokio::test]
     async fn test_backpressure_handling() {
-        let db_manager = create_test_database();
         let config = ProcessSourceConfig {
             max_events_in_flight: 2, // Very low limit for testing
             max_backpressure_wait: Duration::from_millis(100),
             ..Default::default()
         };
-        let source = ProcessEventSource::with_config(db_manager, config);
+        let source = ProcessEventSource::with_config(config);
 
         // Create a channel that won't be read from to simulate backpressure
         let (tx, _rx) = mpsc::channel(1);
@@ -1726,8 +1664,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_statistics_tracking() {
-        let db_manager = create_test_database();
-        let source = ProcessEventSource::new(db_manager);
+        let source = ProcessEventSource::new();
 
         // Initial stats should be zero
         let initial_stats = source.stats();
@@ -1762,8 +1699,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_event_source_trait_compliance() {
-        let db_manager = create_test_database();
-        let source = ProcessEventSource::new(db_manager);
+        let source = ProcessEventSource::new();
 
         // Test EventSource trait methods
         assert_eq!(source.name(), "process-monitor");
@@ -1783,8 +1719,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_configuration_validation() {
-        let db_manager = create_test_database();
-
         // Test default configuration
         let default_config = ProcessSourceConfig::default();
         assert_eq!(default_config.collection_interval, Duration::from_secs(30));
@@ -1808,7 +1742,7 @@ mod tests {
             collector_id: DEFAULT_COLLECTOR_ID.to_owned(),
         };
 
-        let source = ProcessEventSource::with_config(db_manager, custom_config.clone());
+        let source = ProcessEventSource::with_config(custom_config.clone());
         assert_eq!(
             source.config.collection_interval,
             Duration::from_millis(500)
@@ -1821,7 +1755,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_graceful_shutdown_timeout() {
-        let db_manager = create_test_database();
         let config = ProcessSourceConfig {
             collection_interval: Duration::from_millis(50),
             shutdown_timeout: Duration::from_millis(100), // Very short timeout
@@ -1831,7 +1764,7 @@ mod tests {
             event_batch_size: 1,                              // Small batches
             ..Default::default()
         };
-        let source = ProcessEventSource::with_config(db_manager, config);
+        let source = ProcessEventSource::with_config(config);
 
         let (tx, rx) = mpsc::channel(1000);
         // Spawn a task to keep the receiver alive but not consume messages (simulates backpressure)
@@ -1871,14 +1804,13 @@ mod tests {
 
     #[tokio::test]
     async fn test_error_recovery_and_degradation() {
-        let db_manager = create_test_database();
         let config = ProcessSourceConfig {
             collection_interval: Duration::from_millis(50),
             collection_timeout: Duration::from_millis(1), // Very short timeout to force errors
             max_processes_per_cycle: 5,
             ..Default::default()
         };
-        let source = ProcessEventSource::with_config(db_manager, config);
+        let source = ProcessEventSource::with_config(config);
 
         let (tx, mut rx) = mpsc::channel(1000);
         let shutdown_signal = Arc::new(AtomicBool::new(false));
@@ -1931,8 +1863,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_concurrent_health_checks() {
-        let db_manager = create_test_database();
-        let source = Arc::new(ProcessEventSource::new(db_manager));
+        let source = Arc::new(ProcessEventSource::new());
 
         // Perform multiple concurrent health checks
         let mut handles = Vec::new();
@@ -1959,8 +1890,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_statistics_snapshot_consistency() {
-        let db_manager = create_test_database();
-        let source = ProcessEventSource::new(db_manager);
+        let source = ProcessEventSource::new();
 
         // Take multiple snapshots and verify consistency
         let snapshot1 = source.stats();

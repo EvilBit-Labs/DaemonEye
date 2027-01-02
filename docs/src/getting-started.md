@@ -98,7 +98,7 @@ Settings are applied in this order, later entries overriding earlier ones:
 
 Command-line flags apply on top, per binary. Under `sudo`, the user file and the environment are root's, which is why the `procmond` command above passes variables with `sudo env`.
 
-Not every setting is read by every binary. `procmond` uses only the `[audit]` section; its interval and database path come from flags. `daemoneye-cli` loads the configuration and uses none of it.
+Not every setting is read by every binary. `procmond` uses only the `[audit]` section; its interval and write-ahead log directory come from flags. `daemoneye-cli` loads the configuration and uses none of it.
 
 ```toml
 [app]

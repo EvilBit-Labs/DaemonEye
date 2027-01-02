@@ -20,17 +20,12 @@
 
 use async_trait::async_trait;
 use collector_core::ProcessEvent;
-use daemoneye_lib::{
-    proto::{DetectionTask, TaskType},
-    storage::DatabaseManager,
-};
+use daemoneye_lib::proto::{DetectionTask, TaskType};
 use procmond::{
     CollectionStats, ProcessCollectionConfig, ProcessCollectionResult, ProcessCollector,
     ProcessMessageHandler, SysinfoProcessCollector,
 };
-use std::sync::Arc;
 use std::time::SystemTime;
-use tokio::sync::Mutex;
 
 /// Example custom ProcessCollector implementation.
 ///
@@ -136,14 +131,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("ProcessCollector Trait Usage Example");
     println!("====================================");
 
-    // Create a temporary database for this example
-    let temp_dir = tempfile::TempDir::new()?;
-    let db_path = temp_dir.path().join("example.db");
-    let db_manager = Arc::new(Mutex::new(DatabaseManager::new(&db_path)?));
-
     // Example 1: Using the default SysinfoProcessCollector
     println!("\n1. Using default SysinfoProcessCollector:");
-    let handler_default = ProcessMessageHandler::new(Arc::clone(&db_manager));
+    let handler_default = ProcessMessageHandler::new();
 
     println!("   Collector name: {}", handler_default.collector.name());
     println!(
@@ -170,8 +160,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         skip_kernel_threads: true,
     };
     let custom_collector = Box::new(SysinfoProcessCollector::new(custom_config));
-    let handler_custom =
-        ProcessMessageHandler::with_collector(Arc::clone(&db_manager), custom_collector);
+    let handler_custom = ProcessMessageHandler::with_collector(custom_collector);
 
     println!("   Collector name: {}", handler_custom.collector.name());
     println!(
@@ -191,8 +180,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Example 3: Using a completely custom ProcessCollector
     println!("\n3. Using custom ExampleProcessCollector:");
     let example_collector = Box::new(ExampleProcessCollector::new("my-custom-collector"));
-    let handler_example =
-        ProcessMessageHandler::with_collector(Arc::clone(&db_manager), example_collector);
+    let handler_example = ProcessMessageHandler::with_collector(example_collector);
 
     println!("   Collector name: {}", handler_example.collector.name());
     println!(

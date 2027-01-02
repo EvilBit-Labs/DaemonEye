@@ -30,7 +30,6 @@
 )]
 
 use collector_core::{CollectionEvent, Collector, CollectorConfig, EventSource, SourceCaps};
-use daemoneye_lib::storage::DatabaseManager;
 use procmond::{ProcessEventSource, ProcessSourceConfig};
 use std::sync::{
     Arc,
@@ -38,35 +37,8 @@ use std::sync::{
 };
 use std::time::Duration;
 use tempfile::TempDir;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
-
-/// Test database manager that properly manages the temporary directory lifecycle.
-struct TestDatabase {
-    _temp_dir: TempDir,
-    db_manager: Arc<Mutex<DatabaseManager>>,
-}
-
-impl TestDatabase {
-    /// Creates a test database manager for integration tests.
-    fn new() -> Self {
-        let temp_dir = TempDir::new().expect("Failed to create temporary directory for test");
-        let db_path = temp_dir.path().join("integration_test.db");
-        let db_manager = Arc::new(Mutex::new(
-            DatabaseManager::new(&db_path)
-                .expect("Failed to create database manager for integration test"),
-        ));
-        Self {
-            _temp_dir: temp_dir,
-            db_manager,
-        }
-    }
-
-    /// Returns a reference to the database manager.
-    fn manager(&self) -> Arc<Mutex<DatabaseManager>> {
-        self.db_manager.clone()
-    }
-}
 
 /// Creates a test configuration optimized for integration testing.
 fn create_test_config() -> ProcessSourceConfig {
@@ -88,10 +60,8 @@ fn create_test_config() -> ProcessSourceConfig {
 #[tokio::test]
 async fn test_process_event_source_with_collector_core() {
     // Create test components
-    let test_db = TestDatabase::new();
-    let db_manager = test_db.manager();
     let config = create_test_config();
-    let process_source = ProcessEventSource::with_config(db_manager, config);
+    let process_source = ProcessEventSource::with_config(config);
 
     // Create collector configuration
     let temp_socket_dir = TempDir::new().expect("Failed to create temporary directory for socket");
@@ -137,10 +107,8 @@ async fn test_process_event_source_with_collector_core() {
 
 #[tokio::test]
 async fn test_process_event_source_lifecycle_management() {
-    let test_db = TestDatabase::new();
-    let db_manager = test_db.manager();
     let config = create_test_config();
-    let process_source = ProcessEventSource::with_config(db_manager, config);
+    let process_source = ProcessEventSource::with_config(config);
 
     // Test EventSource trait methods
     assert_eq!(process_source.name(), "process-monitor");
@@ -222,15 +190,13 @@ async fn test_process_event_source_lifecycle_management() {
 
 #[tokio::test]
 async fn test_process_event_source_error_handling() {
-    let test_db = TestDatabase::new();
-    let db_manager = test_db.manager();
     let mut config = create_test_config();
 
     // Configure for aggressive timeouts to test error handling
     config.collection_timeout = Duration::from_millis(1); // Very short timeout
     config.max_backpressure_wait = Duration::from_millis(10);
 
-    let process_source = ProcessEventSource::with_config(db_manager, config);
+    let process_source = ProcessEventSource::with_config(config);
 
     let (tx, _rx) = mpsc::channel(1); // Small buffer to create backpressure
     let shutdown_signal = Arc::new(AtomicBool::new(false));
@@ -257,10 +223,8 @@ async fn test_process_event_source_error_handling() {
 
 #[tokio::test]
 async fn test_process_event_source_statistics_integration() {
-    let test_db = TestDatabase::new();
-    let db_manager = test_db.manager();
     let config = create_test_config();
-    let process_source = ProcessEventSource::with_config(db_manager, config);
+    let process_source = ProcessEventSource::with_config(config);
 
     // Check initial statistics
     let initial_stats = process_source.stats();
@@ -332,8 +296,6 @@ async fn test_process_event_source_statistics_integration() {
 
 #[tokio::test]
 async fn test_process_event_source_backpressure_integration() {
-    let test_db = TestDatabase::new();
-    let db_manager = test_db.manager();
     let mut config = create_test_config();
 
     // Configure for low backpressure limits
@@ -341,7 +303,7 @@ async fn test_process_event_source_backpressure_integration() {
     config.max_backpressure_wait = Duration::from_millis(100);
     config.event_batch_size = 2;
 
-    let process_source = ProcessEventSource::with_config(db_manager, config);
+    let process_source = ProcessEventSource::with_config(config);
 
     // Create a channel that won't be read from to simulate backpressure
     let (tx, _rx) = mpsc::channel(1);
@@ -368,14 +330,12 @@ async fn test_process_event_source_backpressure_integration() {
 
 #[tokio::test]
 async fn test_process_event_source_graceful_shutdown() {
-    let test_db = TestDatabase::new();
-    let db_manager = test_db.manager();
     let mut config = create_test_config();
     config.shutdown_timeout = Duration::from_millis(100);
     config.max_backpressure_wait = Duration::from_millis(10); // Very fast timeout for test
     config.collection_timeout = Duration::from_millis(100); // Very short collection timeout
 
-    let process_source = ProcessEventSource::with_config(db_manager, config);
+    let process_source = ProcessEventSource::with_config(config);
 
     let (tx, _rx) = mpsc::channel(1000);
     let shutdown_signal = Arc::new(AtomicBool::new(false));
@@ -406,10 +366,8 @@ async fn test_process_event_source_graceful_shutdown() {
 
 #[tokio::test]
 async fn test_process_event_source_health_monitoring_integration() {
-    let test_db = TestDatabase::new();
-    let db_manager = test_db.manager();
     let config = create_test_config();
-    let process_source = ProcessEventSource::with_config(db_manager, config);
+    let process_source = ProcessEventSource::with_config(config);
 
     // Perform multiple health checks to verify consistency
     for i in 0..3 {
@@ -468,10 +426,8 @@ async fn test_multiple_process_event_sources() {
     let mut collector = Collector::new(collector_config);
 
     // Create a single source (multiple sources with same name would conflict)
-    let test_db = TestDatabase::new();
-    let db_manager = test_db.manager();
     let config = create_test_config();
-    let process_source = ProcessEventSource::with_config(db_manager, config);
+    let process_source = ProcessEventSource::with_config(config);
 
     // Source should register successfully
     let result = collector.register(Box::new(process_source));

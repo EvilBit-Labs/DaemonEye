@@ -18,7 +18,7 @@ use collector_core::{
     MonitorCollector as MonitorCollectorTrait, MonitorCollectorConfig, MonitorCollectorStats,
     MonitorCollectorStatsSnapshot, SourceCaps, TriggerManager,
 };
-use daemoneye_lib::{integrity::MultiAlgorithmHasher, storage, telemetry::PerformanceTimer};
+use daemoneye_lib::{integrity::MultiAlgorithmHasher, telemetry::PerformanceTimer};
 use std::{
     sync::{
         Arc,
@@ -335,8 +335,6 @@ pub struct ProcmondMonitorCollector {
     config: ProcmondMonitorConfig,
     /// Pending configuration update to apply at next cycle boundary
     pending_config: Option<ProcmondMonitorConfig>,
-    /// Database manager for audit logging
-    database: Arc<Mutex<storage::DatabaseManager>>,
     /// Process collector implementation
     process_collector: Box<dyn ProcessCollector>,
     /// Process lifecycle tracker
@@ -401,7 +399,6 @@ impl ProcmondMonitorCollector {
     ///
     /// # Arguments
     ///
-    /// * `database` - Database manager for audit logging
     /// * `config` - Collector configuration
     /// * `message_receiver` - Receiver end of the actor message channel
     ///
@@ -410,11 +407,10 @@ impl ProcmondMonitorCollector {
     /// ```ignore
     /// let (tx, rx) = mpsc::channel(ACTOR_CHANNEL_CAPACITY);
     /// let handle = ActorHandle::new(tx);
-    /// let collector = ProcmondMonitorCollector::new(database, config, rx)?;
+    /// let collector = ProcmondMonitorCollector::new(config, rx)?;
     /// tokio::spawn(async move { collector.run(event_tx).await });
     /// ```
     pub fn new(
-        database: Arc<Mutex<storage::DatabaseManager>>,
         config: ProcmondMonitorConfig,
         message_receiver: mpsc::Receiver<ActorMessage>,
     ) -> anyhow::Result<Self> {
@@ -457,7 +453,6 @@ impl ProcmondMonitorCollector {
         Ok(Self {
             config,
             pending_config: None,
-            database,
             process_collector,
             lifecycle_tracker,
             trigger_manager,
@@ -1358,34 +1353,22 @@ impl MonitorCollectorTrait for ProcmondMonitorCollector {
 )]
 mod tests {
     use super::*;
-    use daemoneye_lib::storage::DatabaseManager;
     use std::sync::Arc;
-    use tokio::sync::Mutex;
-
-    async fn create_test_database() -> Arc<Mutex<DatabaseManager>> {
-        let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
-        let db_path = temp_dir.path().join("test.db");
-        let db_manager = DatabaseManager::new(db_path.to_str().unwrap())
-            .expect("Failed to create database manager");
-        Arc::new(Mutex::new(db_manager))
-    }
 
     /// Helper to create a collector with its actor channel
     fn create_collector_with_channel(
-        db_manager: Arc<Mutex<DatabaseManager>>,
         config: ProcmondMonitorConfig,
     ) -> anyhow::Result<(ProcmondMonitorCollector, ActorHandle)> {
         let (handle, receiver) = ProcmondMonitorCollector::create_channel();
-        let collector = ProcmondMonitorCollector::new(db_manager, config, receiver)?;
+        let collector = ProcmondMonitorCollector::new(config, receiver)?;
         Ok((collector, handle))
     }
 
     #[tokio::test]
     async fn test_procmond_monitor_collector_creation() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let result = create_collector_with_channel(db_manager, config);
+        let result = create_collector_with_channel(config);
         assert!(result.is_ok());
 
         let (collector, _handle) = result.unwrap();
@@ -1398,8 +1381,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_procmond_monitor_collector_capabilities() {
-        let db_manager = create_test_database().await;
-
         // Test real-time capability with fast collection interval
         let fast_config = ProcmondMonitorConfig {
             base_config: MonitorCollectorConfig {
@@ -1409,8 +1390,7 @@ mod tests {
             ..Default::default()
         };
 
-        let (collector, _handle) =
-            create_collector_with_channel(db_manager.clone(), fast_config).unwrap();
+        let (collector, _handle) = create_collector_with_channel(fast_config).unwrap();
         let caps = collector.capabilities();
         assert!(caps.contains(SourceCaps::REALTIME));
 
@@ -1423,17 +1403,16 @@ mod tests {
             ..Default::default()
         };
 
-        let (collector, _handle) = create_collector_with_channel(db_manager, slow_config).unwrap();
+        let (collector, _handle) = create_collector_with_channel(slow_config).unwrap();
         let caps = collector.capabilities();
         assert!(!caps.contains(SourceCaps::REALTIME));
     }
 
     #[tokio::test]
     async fn test_procmond_monitor_collector_health_check() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Initial health check should pass (collector is in WaitingForAgent state)
         let health_result = collector.health_check().await;
@@ -1442,10 +1421,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_procmond_monitor_collector_statistics() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Initial statistics should be zero
         let stats = collector.stats();
@@ -1462,10 +1440,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_actor_handle_operations() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (collector, handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (collector, handle) = create_collector_with_channel(config).unwrap();
 
         // Verify initial state
         assert_eq!(collector.state, CollectorState::WaitingForAgent);
@@ -1488,10 +1465,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_health_check_data() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (collector, _handle) = create_collector_with_channel(config).unwrap();
 
         let health_data = collector.build_health_data();
         assert_eq!(health_data.state, CollectorState::WaitingForAgent);
@@ -1528,7 +1504,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_config_hot_reload_collection_interval() {
-        let db_manager = create_test_database().await;
         let initial_config = ProcmondMonitorConfig {
             base_config: MonitorCollectorConfig {
                 collection_interval: Duration::from_secs(30),
@@ -1537,8 +1512,7 @@ mod tests {
             ..Default::default()
         };
 
-        let (mut collector, handle) =
-            create_collector_with_channel(db_manager, initial_config).unwrap();
+        let (mut collector, handle) = create_collector_with_channel(initial_config).unwrap();
 
         // Verify initial interval
         assert_eq!(collector.current_interval, Duration::from_secs(30));
@@ -1615,7 +1589,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_config_update_warning_non_hot_reloadable() {
-        let db_manager = create_test_database().await;
         let initial_config = ProcmondMonitorConfig {
             base_config: MonitorCollectorConfig {
                 max_events_in_flight: 100,
@@ -1624,8 +1597,7 @@ mod tests {
             ..Default::default()
         };
 
-        let (mut collector, _handle) =
-            create_collector_with_channel(db_manager, initial_config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(initial_config).unwrap();
 
         // Update max_events_in_flight (not hot-reloadable, should warn)
         let new_config = ProcmondMonitorConfig {
@@ -1776,10 +1748,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_collector_set_event_bus_connected() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         assert!(!collector.event_bus_connected);
         collector.set_event_bus_connected(true);
@@ -1790,10 +1761,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_collector_set_buffer_level() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         assert!(collector.buffer_level_percent.is_none());
         collector.set_buffer_level(50);
@@ -1804,7 +1774,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_collector_build_health_data_includes_all_fields() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig {
             base_config: MonitorCollectorConfig {
                 collection_interval: Duration::from_secs(45),
@@ -1813,7 +1782,7 @@ mod tests {
             ..Default::default()
         };
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Set some state
         collector.event_bus_connected = true;
@@ -1963,7 +1932,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_pending_interval_same_value_skipped() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig {
             base_config: MonitorCollectorConfig {
                 collection_interval: Duration::from_secs(30),
@@ -1972,7 +1940,7 @@ mod tests {
             ..Default::default()
         };
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Set pending interval to same value
         collector.pending_interval = Some(Duration::from_secs(30));
@@ -1989,10 +1957,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_message_health_check() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         let (tx, rx) = tokio::sync::oneshot::channel();
         let msg = ActorMessage::HealthCheck { respond_to: tx };
@@ -2006,10 +1973,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_message_update_config_valid() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         let new_config = ProcmondMonitorConfig {
             base_config: MonitorCollectorConfig {
@@ -2035,10 +2001,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_message_update_config_invalid() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Invalid config with too short interval
         let invalid_config = ProcmondMonitorConfig {
@@ -2065,10 +2030,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_message_graceful_shutdown() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         let (tx, _rx) = tokio::sync::oneshot::channel();
         let msg = ActorMessage::GracefulShutdown { respond_to: tx };
@@ -2080,10 +2044,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_message_begin_monitoring() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         assert_eq!(collector.state, CollectorState::WaitingForAgent);
 
@@ -2096,10 +2059,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_message_begin_monitoring_wrong_state() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Set to Running first
         collector.state = CollectorState::Running;
@@ -2114,10 +2076,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_handle_message_adjust_interval() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         let msg = ActorMessage::AdjustInterval {
             new_interval: Duration::from_mins(1),
@@ -2134,10 +2095,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_take_event_bus_connector() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Initially no connector
         let taken = collector.take_event_bus_connector();
@@ -2150,7 +2110,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_collector_creation_with_invalid_config() {
-        let db_manager = create_test_database().await;
         let invalid_config = ProcmondMonitorConfig {
             base_config: MonitorCollectorConfig {
                 collection_interval: Duration::from_millis(500), // Invalid
@@ -2159,7 +2118,7 @@ mod tests {
             ..Default::default()
         };
 
-        let result = create_collector_with_channel(db_manager, invalid_config);
+        let result = create_collector_with_channel(invalid_config);
         assert!(result.is_err());
     }
 
@@ -2521,10 +2480,9 @@ mod tests {
     /// Verifies the complete state transition chain: WaitingForAgent -> Running -> ShuttingDown -> Stopped
     #[tokio::test]
     async fn test_collector_state_transition_chain() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Initial state: WaitingForAgent
         assert_eq!(collector.state, CollectorState::WaitingForAgent);
@@ -2550,10 +2508,9 @@ mod tests {
     /// Verifies that BeginMonitoring only transitions from WaitingForAgent state.
     #[tokio::test]
     async fn test_begin_monitoring_only_from_waiting_for_agent() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Test from WaitingForAgent (should succeed)
         assert_eq!(collector.state, CollectorState::WaitingForAgent);
@@ -2578,12 +2535,9 @@ mod tests {
     /// Verifies that GracefulShutdown can be called from any active state.
     #[tokio::test]
     async fn test_graceful_shutdown_from_any_state() {
-        let db_manager = create_test_database().await;
-
         // Test from WaitingForAgent
         let config = ProcmondMonitorConfig::default();
-        let (mut collector, _handle) =
-            create_collector_with_channel(db_manager.clone(), config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
         assert_eq!(collector.state, CollectorState::WaitingForAgent);
         let (tx, _rx) = tokio::sync::oneshot::channel();
         let should_exit =
@@ -2593,8 +2547,7 @@ mod tests {
 
         // Test from Running
         let config = ProcmondMonitorConfig::default();
-        let (mut collector, _handle) =
-            create_collector_with_channel(db_manager.clone(), config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
         collector.state = CollectorState::Running;
         let (tx, _rx) = tokio::sync::oneshot::channel();
         let should_exit =
@@ -2625,10 +2578,9 @@ mod tests {
     /// Comprehensive test that all ActorMessage variants are handled correctly.
     #[tokio::test]
     async fn test_all_actor_message_variants() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig::default();
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Test HealthCheck variant
         let (health_tx, health_rx) = tokio::sync::oneshot::channel();
@@ -2754,7 +2706,6 @@ mod tests {
     /// Verifies all HealthCheckData fields are correctly populated.
     #[tokio::test]
     async fn test_health_check_data_all_fields() {
-        let db_manager = create_test_database().await;
         let config = ProcmondMonitorConfig {
             base_config: MonitorCollectorConfig {
                 collection_interval: Duration::from_secs(15),
@@ -2763,7 +2714,7 @@ mod tests {
             ..Default::default()
         };
 
-        let (mut collector, _handle) = create_collector_with_channel(db_manager, config).unwrap();
+        let (mut collector, _handle) = create_collector_with_channel(config).unwrap();
 
         // Set up collector state for testing
         collector.state = CollectorState::Running;

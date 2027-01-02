@@ -7,7 +7,7 @@ DaemonEye Process Monitoring Daemon
 Usage: procmond [OPTIONS]
 
 Options:
-  -d, --database <DATABASE>            Database path [default: /var/lib/daemoneye/collectors/processes.db]
+      --wal-dir <WAL_DIR>              Directory for the event write-ahead log, used when a broker socket is configured [default: /var/lib/daemoneye/collectors/wal]
   -l, --log-level <LOG_LEVEL>          Log level [default: info]
   -i, --interval <INTERVAL>            Collection interval in seconds (minimum: 5, maximum: 3600) [default: 30]
       --max-processes <MAX_PROCESSES>  Maximum processes to collect per cycle (0 = unlimited) [default: 0]

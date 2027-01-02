@@ -257,7 +257,6 @@ use collector_core::{CollectionEvent, EventSource, ProcessEvent, SourceCaps};
 
 pub struct ProcessEventSource {
     config: ProcessSourceConfig,
-    db_manager: Arc<Mutex<DatabaseManager>>,
     sampler: ProcessSampler,
 }
 
