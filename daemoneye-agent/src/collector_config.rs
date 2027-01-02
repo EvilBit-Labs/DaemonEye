@@ -1,9 +1,9 @@
 //! Collector configuration for daemoneye-agent.
 //!
 //! This module handles loading and validating collector configurations from
-//! `/etc/daemoneye/collectors.json` (or a configurable path). The configuration
-//! defines which collectors to spawn, their binary paths, and collector-specific
-//! settings.
+//! [`DEFAULT_COLLECTORS_CONFIG_PATH`]. The configuration defines which collectors
+//! the agent expects, their binary paths, and collector-specific settings. A
+//! missing file means no collectors; a file that cannot be loaded is an error.
 //!
 //! # Configuration Format
 //!
@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
-use tracing::{info, warn};
+use tracing::info;
 
 /// Default path for collector configuration file.
 #[cfg(unix)]
@@ -163,17 +163,20 @@ impl CollectorsConfig {
     /// # Errors
     ///
     /// Returns an error if:
-    /// - The file cannot be read
-    /// - The JSON is malformed
+    /// - The file does not exist or cannot be read
+    /// - The JSON is malformed or contains an unknown key
     /// - Validation fails (e.g., duplicate IDs, invalid paths)
     pub fn load_from_file(path: &Path) -> Result<Self, CollectorConfigError> {
-        if !path.exists() {
-            return Err(CollectorConfigError::FileNotFound {
-                path: path.to_path_buf(),
-            });
-        }
-
-        let content = std::fs::read_to_string(path)?;
+        // Read without an `exists()` pre-check: that reports any stat failure as absence.
+        let content = std::fs::read_to_string(path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                CollectorConfigError::FileNotFound {
+                    path: path.to_path_buf(),
+                }
+            } else {
+                CollectorConfigError::IoError(e)
+            }
+        })?;
         let config: Self = serde_json::from_str(&content)?;
 
         config.validate()?;
@@ -187,30 +190,21 @@ impl CollectorsConfig {
         Ok(config)
     }
 
-    /// Load collector configuration from the default path, or return empty config if not found.
+    /// Load collector configuration, treating a missing file as an empty configuration.
     ///
-    /// This method is lenient - if the config file doesn't exist, it returns an empty
-    /// configuration rather than an error. This supports deployments without explicit
-    /// collector configuration.
-    pub fn load_or_default() -> Self {
-        let default_path = Path::new(DEFAULT_COLLECTORS_CONFIG_PATH);
-
-        match Self::load_from_file(default_path) {
-            Ok(config) => config,
-            Err(CollectorConfigError::FileNotFound { path }) => {
+    /// # Errors
+    ///
+    /// Returns every [`Self::load_from_file`] error except a missing file.
+    pub fn load_optional(path: &Path) -> Result<Self, CollectorConfigError> {
+        match Self::load_from_file(path) {
+            Err(CollectorConfigError::FileNotFound { .. }) => {
                 info!(
                     path = %path.display(),
                     "Collector configuration file not found, using empty configuration"
                 );
-                Self::default()
+                Ok(Self::default())
             }
-            Err(e) => {
-                warn!(
-                    error = %e,
-                    "Failed to load collector configuration, using empty configuration"
-                );
-                Self::default()
-            }
+            other => other,
         }
     }
 
@@ -625,14 +619,91 @@ mod tests {
         ));
     }
 
+    fn config_file(json: &str) -> NamedTempFile {
+        let mut file = NamedTempFile::new().unwrap();
+        file.write_all(json.as_bytes()).unwrap();
+        file
+    }
+
     #[test]
-    fn test_load_or_default_returns_empty_when_no_file() {
-        // This test relies on DEFAULT_COLLECTORS_CONFIG_PATH not existing in test environment
-        let config = CollectorsConfig::load_or_default();
-        // Should return empty config without error
+    fn test_load_optional_returns_empty_config_when_file_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let config = CollectorsConfig::load_optional(&dir.path().join("collectors.json")).unwrap();
+
+        assert_eq!(config, CollectorsConfig::default());
+    }
+
+    #[test]
+    fn test_load_optional_refuses_invalid_json() {
+        let file = config_file("{ not json");
+
+        let result = CollectorsConfig::load_optional(file.path());
+
+        assert!(matches!(result, Err(CollectorConfigError::ParseError(_))));
+    }
+
+    #[test]
+    fn test_load_optional_refuses_duplicate_ids() {
+        let file = config_file(
+            r#"{"collectors": [
+                {"id": "a", "collector_type": "t", "binary_path": "/x", "enabled": false},
+                {"id": "a", "collector_type": "t", "binary_path": "/x", "enabled": false}
+            ]}"#,
+        );
+
+        let result = CollectorsConfig::load_optional(file.path());
+
+        assert!(matches!(
+            result,
+            Err(CollectorConfigError::DuplicateCollectorId { .. })
+        ));
+    }
+
+    #[test]
+    fn test_load_optional_refuses_zero_startup_timeout() {
+        let file = config_file(
+            r#"{"collectors": [
+                {"id": "a", "collector_type": "t", "binary_path": "/x", "enabled": false,
+                 "startup_timeout_secs": 0}
+            ]}"#,
+        );
+
+        let result = CollectorsConfig::load_optional(file.path());
+
+        assert!(matches!(
+            result,
+            Err(CollectorConfigError::ValidationError { .. })
+        ));
+    }
+
+    // The I/O error kind for reading a directory differs between Unix and Windows.
+    #[test]
+    fn test_load_optional_refuses_a_directory() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let result = CollectorsConfig::load_optional(dir.path());
+
+        assert!(result.is_err());
+    }
+
+    // A path beneath a regular file fails with ENOTDIR, which `Path::exists` reports as absent.
+    #[cfg(unix)]
+    #[test]
+    fn test_unreachable_config_is_not_treated_as_missing() {
+        let file = config_file("{}");
+
+        let result = CollectorsConfig::load_optional(&file.path().join("collectors.json"));
+
+        assert!(matches!(result, Err(CollectorConfigError::IoError(_))));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_default_path_is_under_program_data() {
         assert_eq!(
-            config.collectors,
-            Vec::<crate::collector_config::CollectorEntry>::new()
+            DEFAULT_COLLECTORS_CONFIG_PATH,
+            r"C:\ProgramData\DaemonEye\config\collectors.json"
         );
     }
 

@@ -23,7 +23,7 @@ use daemoneye_agent::ipc_server;
 use daemoneye_agent::pushdown_renewal;
 
 use broker_manager::BrokerManager;
-use collector_config::CollectorsConfig;
+use collector_config::{CollectorsConfig, DEFAULT_COLLECTORS_CONFIG_PATH};
 use ipc_server::IpcServerManager;
 
 #[derive(Parser)]
@@ -144,23 +144,21 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // wait for all expected collectors to register, then transition through:
     // Loading -> Ready -> SteadyState
 
-    // Load collectors configuration (defaults to empty if file doesn't exist)
-    let collectors_config_path = std::path::Path::new("/etc/daemoneye/collectors.json");
-    let collectors_config = match CollectorsConfig::load_from_file(collectors_config_path) {
-        Ok(loaded_config) => {
-            info!(
-                path = %collectors_config_path.display(),
-                "Loaded collectors configuration from file"
-            );
-            loaded_config
-        }
+    // A missing collectors file means no collectors; any other load failure stops startup.
+    let collectors_config_path = std::path::Path::new(DEFAULT_COLLECTORS_CONFIG_PATH);
+    let collectors_config = match CollectorsConfig::load_optional(collectors_config_path) {
+        Ok(loaded_config) => loaded_config,
         Err(e) => {
-            debug!(
+            error!(
                 path = %collectors_config_path.display(),
                 error = %e,
-                "No collectors config file found, using empty configuration"
+                "Failed to load collectors configuration"
             );
-            CollectorsConfig::default()
+            return Err(format!(
+                "failed to load collectors configuration {}: {e}",
+                collectors_config_path.display()
+            )
+            .into());
         }
     };
 
